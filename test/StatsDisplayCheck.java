@@ -11,6 +11,7 @@ import spireledger.stats.*;
 public final class StatsDisplayCheck {
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
  static Metric rate(String key,double n,double d,int samples,String status){Metric m=new Gson().fromJson("{\"key\":\""+key+"\",\"kind\":\"rate\",\"status\":\""+status+"\"}",Metric.class);m.numerator=n;m.denominator=d;m.samples=samples;return m;}
+ static Metric mean(String key,double n,int samples,String status){Metric m=new Gson().fromJson("{\"key\":\""+key+"\",\"kind\":\"mean\",\"status\":\""+status+"\"}",Metric.class);m.numerator=n;m.denominator=1;m.samples=samples;return m;}
  public static void main(String[] args)throws Exception{
   Map<String,Metric> metrics=new LinkedHashMap<>();
   for(Metric m:Arrays.asList(rate("pick:1:Low",1,100,100,"ok"),rate("pick:1:High",8,10,10,"ok"),rate("pick:2:NextAct",10,10,10,"ok"),rate("pick:1:Missing",100,100,100,"missing"),rate("pick:1:MoreSamples",16,20,20,"ok"),rate("pick:1:Zero",0,10,10,"zero"),rate("pick:1:A",8,10,10,"ok")))metrics.put(m.key,m);
@@ -23,6 +24,9 @@ public final class StatsDisplayCheck {
   StatsScreen.dateRange(filter,0,months,2,1);check(filter.days==0&&filter.from==0&&filter.to==0,"All dates clears prior range");
   check(StatsScreen.withCount("2","虱虫").equals("2 只虱虫")||StatsScreen.withCount("2","虱虫").equals("2 虱虫"),"the enemy count stays in the label so 2- and 3-Louse differ");
   check(StatsScreen.withCount("3","三哨卫").equals("三哨卫")&&StatsScreen.withCount("3","3 Shapes").equals("3 Shapes"),"a name that already carries the count is not prefixed again");
+  Double best=StatsScreen.streakNumber(mean("streak_best",3,6,"ok")),empty=StatsScreen.streakNumber(mean("streak_current",0,6,"zero"));
+  check(best!=null&&best.doubleValue()==3&&empty!=null&&empty.doubleValue()==0,"a streak reads as its run count, a zero streak included");
+  check(StatsScreen.streakNumber(mean("streak_best",0,6,"missing"))==null&&StatsScreen.streakNumber(mean("streak_best",0,6,"hidden_by_result_filter"))==null&&StatsScreen.streakNumber(mean("streak_best",0,2,"below_min_sample"))==null&&StatsScreen.streakNumber(null)==null,"a missing, result-hidden or thin streak row has no number");
   StatsScreen.dateRange(filter,1,months,0,0);check(filter.from==0&&filter.to==0,"Unbounded month endpoints");
   StatsScreen.dateRange(filter,1,months,1,2);check(filter.from>=filter.to,"Reversed months remain detectable");
   check(PickTiers.tier(90,100)==0&&PickTiers.tier(89,100)==1&&PickTiers.tier(75,100)==1&&PickTiers.tier(60,100)==2&&PickTiers.tier(45,100)==3&&PickTiers.tier(30,100)==4&&PickTiers.tier(15,100)==5&&PickTiers.tier(1,100)==6&&PickTiers.tier(0,100)==7,"observed tier boundary counts");
