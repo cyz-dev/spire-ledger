@@ -73,20 +73,20 @@ public final class StatsCheck {
   Map<String,Metric> single=metrics(index,one);
   check(m(single,"streak_best").numerator==3&&m(single,"streak_current").numerator==3,"one class: longest 3 and current 3 ("+m(single,"streak_best").numerator+"/"+m(single,"streak_current").numerator+")");
   check(m(single,"streak_best").samples==6&&m(single,"streak_best").status.equals("ok"),"every run with a known result is a streak sample");
-  // The same six Ironclad runs never follow each other under the rotation, so no streak exceeds one.
+  // The class is never read, so the all-classes view reports the same streak as the one-class view.
   Map<String,Metric> all=metrics(index,new Stats.Filter());
-  check(m(all,"streak_best").numerator==1&&m(all,"streak_current").numerator==1,"rotation breaks a same-class streak: "+m(all,"streak_best").numerator);
-  // Ironclad, Silent, Defect, Watcher, Ironclad all won: the rotation chains five.
+  check(m(all,"streak_best").numerator==3&&m(all,"streak_current").numerator==3,"the class is not read: all classes match one class");
+  // Wins in five different classes still chain five.
   Stats.Index rotation=nativeRuns(streakWin("r1",100,"IRONCLAD"),streakWin("r2",200,"THE_SILENT"),streakWin("r3",300,"DEFECT"),
       streakWin("r4",400,"WATCHER"),streakWin("r5",500,"IRONCLAD"));
-  check(metrics(rotation,new Stats.Filter()).get("streak_best").numerator==5,"the four-class rotation chains five wins");
+  check(metrics(rotation,new Stats.Filter()).get("streak_best").numerator==5,"wins in five different classes chain five");
   // An unknown result between two wins is skipped whole.
   Stats.Index skipped=nativeRuns(streakWin("u1",100,"IRONCLAD"),streakUnknown("u2",200,"THE_SILENT"),streakWin("u3",300,"IRONCLAD"));
   Map<String,Metric> skip=metrics(skipped,one);
   check(m(skip,"streak_best").numerator==2&&m(skip,"streak_current").numerator==2&&m(skip,"streak_best").samples==2,"a skipped result neither breaks nor extends and is no sample");
-  // The skipped run's class must not feed the rotation: Watcher before Ironclad would otherwise chain two.
+  // A skipped run is no sample and does not reset the count, whatever class it is.
   Stats.Index ghost=nativeRuns(streakWin("g1",100,"IRONCLAD"),streakUnknown("g2",200,"WATCHER"),streakWin("g3",300,"IRONCLAD"));
-  check(metrics(ghost,new Stats.Filter()).get("streak_best").numerator==1,"a skipped run's class never feeds the rotation");
+  check(metrics(ghost,new Stats.Filter()).get("streak_best").numerator==2,"a skipped run does not reset the streak under any class");
   // A trailing loss empties only the current streak; a trailing unknown result leaves it standing.
   Map<String,Metric> tail=metrics(nativeRuns(streakWin("e1",100,"IRONCLAD"),streakWin("e2",200,"IRONCLAD"),streakLoss("e3",300,"IRONCLAD")),one);
   check(m(tail,"streak_best").numerator==2&&m(tail,"streak_current").numerator==0,"a trailing loss empties the current streak but not the longest");

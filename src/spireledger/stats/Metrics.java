@@ -58,25 +58,16 @@ public final class Metrics {
 
     /**
      * metrics.md 6.1: the longest and the current win streak over the filtered sequence in play order. An unknown result is
-     * skipped whole, so it neither breaks nor extends the streak and its class does not feed the rotation; with every class
-     * selected a win continues the streak only when its class is the next one in Ironclad, Silent, Defect, Watcher, Ironclad.
+     * skipped whole, so it neither breaks nor extends the streak. The class is not read: every consecutive win counts, so the
+     * all-classes view never comes out shorter than one class only because the player switched class.
      */
     void streaks(){
-        List<Run> order=new ArrayList<>(runs);Collections.reverse(order);boolean rotate=f.character.isEmpty();
-        int best=0,len=0,known=0;String previous=null;
-        for(Run r:order){Boolean w=Stats.win(r,f.heart);if(w==null)continue;known++;String c=r.character.or(null);
-            if(!w)len=0;else if(len==0||!rotate||follows(c,previous))len++;else len=1;
-            if(len>best)best=len;previous=c;}
+        List<Run> order=new ArrayList<>(runs);Collections.reverse(order);int best=0,len=0,known=0;
+        for(Run r:order){Boolean w=Stats.win(r,f.heart);if(w==null)continue;known++;len=w?len+1:0;if(len>best)best=len;}
         if(known==0)return; // no run has a known result, so both rows are missing (metrics.md 6.1)
         // One value per selection: the denominator stays 1 and samples carries the runs the streak was counted over, as the campfire pool row does.
         Metric current=get("streak_current",MEAN,"run","runs",null,true),longest=get("streak_best",MEAN,"run","runs",null,true);
         current.numerator=len;current.denominator=1;current.samples=known;longest.numerator=best;longest.denominator=1;longest.samples=known;
-    }
-    /** TinyCat's rotation for the all-classes view (metrics.md 6.1); a class outside the four never follows one. */
-    static boolean follows(String current,String previous){
-        if(current==null||previous==null)return false;
-        switch(current){case "IRONCLAD":return previous.equals("WATCHER");case "THE_SILENT":return previous.equals("IRONCLAD");
-            case "DEFECT":return previous.equals("THE_SILENT");case "WATCHER":return previous.equals("DEFECT");default:return false;}
     }
 
     /** Neow offerings: every option on the screen is an offer, so the rate is picked / offered, not a raw count. */
