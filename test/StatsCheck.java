@@ -117,6 +117,16 @@ public final class StatsCheck {
   List<Stats.NativeFile> natives=Arrays.asList(nf(heart,"IRONCLAD","h.run"),nf(act3,"IRONCLAD","v.run"),nf(act4,"IRONCLAD","d4.run"),nf(quit,"IRONCLAD","ab.run"),nf(early,"IRONCLAD","d1.run"),nf(noResult,"IRONCLAD","nu.run"));
   List<Ledger> ledgers=Arrays.asList(ledger(link),ledger(lv3),ledger(leg),ledger(legDeath),ledger(inc));
   Stats.Index index=Stats.build(natives,ledgers);
+  List<Stats.NativeFile> onlyHeart=Collections.singletonList(natives.get(0));
+  Stats.Index flagged=Stats.build(onlyHeart,Collections.singletonList(new Ledger(link,false,true)));
+  Stats.Selection selected=Stats.select(flagged,new Stats.Filter(),100000);
+  check(selected.runs.isEmpty()&&Integer.valueOf(1).equals(selected.excluded.get("conflict")),"linked Ledger conflict must exclude its native run: "+ids(selected));
+  JsonObject otherSeed=Recorder.copy(link);otherSeed.getAsJsonObject("metadata").addProperty("seed","different");
+  Stats.Index identity=Stats.build(onlyHeart,Collections.singletonList(ledger(otherSeed)));
+  check(run(identity,"H").conflict&&identity.conflicts==1,"count identity conflicts detected during merge");
+  JsonObject different=Recorder.copy(heart);different.addProperty("score",12345);
+  Stats.Index both=Stats.build(Arrays.asList(natives.get(0),nf(different,"IRONCLAD","copy.run")),Collections.singletonList(new Ledger(link,false,true)));
+  check(both.conflicts==1&&both.runs.size()==1&&run(both,"H").conflict,"count one logical conflict even when both sources disagree");
   check(index.runs.size()==10&&index.linked==1&&index.unlinked==4,"10.9 one merged population: linked record joins its .run, unlinked records stand alone ("+index.runs.size()+")");
   Run h=run(index,"H");check(h.has(Fact.NATIVE)&&h.has(Fact.LEDGER)&&h.gold.status==Fact.Status.EXACT&&h.gold.value==300&&h.gold.source.equals(Fact.LEDGER),"merged run: Ledger gold_gained is exact");
   check(Boolean.TRUE.equals(run(index,"ledger:L-act3").act3.value)&&"victory".equals(run(index,"ledger:L-act3").outcome.value),"M2 fix: an act-3 clear the Ledger wrote as death is a victory by act3_cleared");
