@@ -43,6 +43,9 @@ final class StatsScreen implements DropdownMenuListener {
  static void dateRange(Stats.Filter filter,int mode,List<String> months,int from,int to){filter.days=0;filter.from=mode==1?month(months,from,false):0;filter.to=mode==1?month(months,to,true):0;}
  @Override public void changedSelectionTo(DropdownMenu menu,int row,String option){
   for(int i=0;i<filters.length;i++)if(menu==filters[i])selected[i]=row;
+  if(menu==filters[5]&&filter.slot==CardCrawlGame.saveSlot&&!metrics.isEmpty()){
+   filter.minSamples=minimum();metrics=Metrics.withMinimum(metrics,filter.minSamples);clearShares();offset=0;showPage();return;
+  }
   if(menu==actMenu||menu==bossActMenu){actFilter=row;offset=0;showPage();return;}
   if(menu==hpSplitMenu){hpSplit=row;offset=0;showPage();return;}
   if(menu==chartKind){chart.kind=row;chart.offset=0;chart.message="";chart.act=row==3?Math.min(chart.act,2):chart.act;chart.mode=chartMode(row);DropdownMenu rate=row==0?rateMenu:row==1?chartCampfireRate:row==2||row==3?choiceRateMenu:null;if(rate!=null)rate.setSelectedIndex(chart.mode);chart.rebuild(metrics);return;}
@@ -157,11 +160,13 @@ final class StatsScreen implements DropdownMenuListener {
  boolean campfireShown(){return theme==2&&categoryIndex==4;}
  String reasonName(String r){switch(r){case "abandon":return tr("放弃","abandoned");case "incomplete":return tr("未完成","incomplete");case "mode":return tr("每日/自定义/无尽","daily/custom/endless");case "conflict":return tr("冲突","conflicts");case "practice":return tr("练习","practice");case "fixture":return tr("夹具","fixtures");case "current":return tr("进行中","in progress");case "result_unknown":return tr("胜负未知","result unknown");case "slot":return tr("存档位","save slot");default:return r;}}
  void rebuild(){recompute();showPage();}
- void recompute(){filter.character=host.characters[selected[0]];filter.ascension=selected[1]-1;dateRange(filter,selected[2],months,fromIndex,toIndex);filter.heart=selected[3]==0;filter.includeAbandon=selected[4]==1;filter.minSamples=new int[]{1,5,10,20}[selected[5]];
+ int minimum(){return new int[]{1,5,10,20}[selected[5]];}
+ void recompute(){filter.character=host.characters[selected[0]];filter.ascension=selected[1]-1;dateRange(filter,selected[2],months,fromIndex,toIndex);filter.heart=selected[3]==0;filter.includeAbandon=selected[4]==1;filter.minSamples=minimum();
   filter.source=new String[]{"all",Fact.NATIVE,Fact.LEDGER}[selected[6]];filter.slOnly=selected[7]==1;filter.result=new String[]{"all","win","loss"}[selected[8]];filter.slot=com.megacrit.cardcrawl.core.CardCrawlGame.saveSlot;
   selection=Stats.select(index,filter,System.currentTimeMillis());metrics=Metrics.compute(selection,filter);
-  sharesReady=false;reportShares.clear();neowShares.clear();bossShares.clear();
+  clearShares();
  }
+ void clearShares(){sharesReady=false;reportShares.clear();neowShares.clear();bossShares.clear();}
  /** Page, act and presentation changes keep the current sample. Exports need every rate mode. */
  void showPage(){
   if(filter.slot!=CardCrawlGame.saveSlot||metrics.isEmpty())recompute();

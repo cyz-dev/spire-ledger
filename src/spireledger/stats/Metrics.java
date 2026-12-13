@@ -174,10 +174,24 @@ public final class Metrics {
         }
     }
 
+    static String sampleStatus(Metric m,int minimum){
+        return m.samples<minimum?"below_min_sample":m.numerator==0?"zero":"ok";
+    }
+    /** Only the minimum changed. Keep counts, coverage, missing and result-hidden rows independent of it (metrics.md 1.5). */
+    public static Map<String,Metric> withMinimum(Map<String,Metric> rows,int minimum){
+        Map<String,Metric> out=new LinkedHashMap<>();
+        for(Metric row:rows.values()){
+            Metric m=row.copy();
+            if(!m.kind.equals(COUNT)&&!m.key.startsWith("coverage:")&&(m.shown()||m.status.equals("below_min_sample")))m.status=sampleStatus(m,minimum);
+            out.put(m.key,m);
+        }
+        return out;
+    }
+
     /** Status per metrics.md 1.2, 1.5 and 3.3; coverage rows follow, outside the minimum sample. */
     Map<String,Metric> finish(){
         for(Metric m:out.values()){double[] c=m.cover==null?null:cover.get(m.cover);if(c!=null){m.coverNumerator=c[0];m.coverDenominator=c[1];m.coverUnit=coverUnits.get(m.cover);}
-            m.status=m.winRate&&!f.result.equals("all")?"hidden_by_result_filter":m.kind.equals(COUNT)?(m.numerator==0?"zero":"ok"):m.denominator==0?"missing":m.samples<f.minSamples?"below_min_sample":m.numerator==0?"zero":"ok";}
+            m.status=m.winRate&&!f.result.equals("all")?"hidden_by_result_filter":m.kind.equals(COUNT)?(m.numerator==0?"zero":"ok"):m.denominator==0?"missing":sampleStatus(m,f.minSamples);}
         for(Map.Entry<String,double[]> e:cover.entrySet()){Metric m=get("coverage:"+e.getKey(),RATE,coverUnits.get(e.getKey()),"",null);m.numerator=e.getValue()[0];m.denominator=e.getValue()[1];m.samples=(int)m.denominator;m.status=m.denominator==0?"missing":m.numerator==0?"zero":"ok";}
         return out;
     }
