@@ -133,7 +133,7 @@ final class HistoryScreen implements DropdownMenuListener,ScrollBarListener,Text
         if(!Settings.isTouchScreen)watchClicks(com.badlogic.gdx.Gdx.input.isButtonPressed(com.badlogic.gdx.Input.Buttons.LEFT),InputHelper.justClickedLeft);
 
         if(indexTask!=null&&indexTask.isDone()){try{index=indexTask.get();for(HistoryIndex.Summary s:index.runs){StringBuilder names=new StringBuilder();for(String id:s.cardIds)names.append(' ').append(cardName(id));for(String id:s.relicIds)names.append(' ').append(relicName(id));s.localizedSearch=names.toString().toLowerCase(Locale.ROOT);}message="";setMonths();filter();if(currentRequested){currentRequested=false;showLatest();}}catch(Exception e){message=tr("读取失败：","Read failed: ")+e.getClass().getSimpleName();}indexTask=null;}
-        if(detailTask!=null&&detailTask.isDone()){try{detail=detailTask.get();for(JsonElement e:HistoryIndex.array(detail,"records"))if(e.isJsonObject()){JsonObject o=e.getAsJsonObject();String t=HistoryIndex.str(o,"type");if(Arrays.asList("decision","build_change","load","floor","ending","coverage","turn_snapshot","turn_rollback").contains(t))events.add(o);}message="";prepareFloors();makeLines();}catch(Exception e){message=tr("此局文件无法读取：","Cannot read run: ")+e.getClass().getSimpleName();}detailTask=null;}
+        if(detailTask!=null&&detailTask.isDone()){try{detail=detailTask.get();message="";prepareFloors();makeLines();}catch(Exception e){message=tr("此局文件无法读取：","Cannot read run: ")+e.getClass().getSimpleName();}detailTask=null;}
         if(navigate())return;
         if(!historyMode){stats.update();return;}
         if(selected!=null&&!raw){if(click(review.back)||com.megacrit.cardcrawl.helpers.controller.CInputActionSet.cancel.isJustPressed())cancel.hb.clicked=true;}else cancel.update();if(cancel.hb.clicked||InputHelper.pressedEscape){cancel.hb.clicked=false;if(raw){raw=false;makeLines();consume();}else close();return;}
@@ -301,9 +301,24 @@ final class HistoryScreen implements DropdownMenuListener,ScrollBarListener,Text
     static int floor(JsonObject e){return HistoryIndex.num(e,"floor",HistoryIndex.num(HistoryIndex.obj(e,"before"),"floor",HistoryIndex.num(HistoryIndex.obj(e,"state"),"floor",HistoryIndex.num(HistoryIndex.obj(e,"after"),"floor",0))));}
     void focusFloor(){expandedDeck=false;if(floorOrder.isEmpty())return;for(int i=0;i<events.size();i++)if(floor(events.get(i))==floorOrder.get(floorIndex)){eventIndex=i;break;}for(int i=0;i<events.size();i++)if(floor(events.get(i))==floorOrder.get(floorIndex)&&"decision".equals(HistoryIndex.str(events.get(i),"type"))){eventIndex=i;break;}focusOptions();}
     void focusOptions(){focusEvents.clear();List<String> labels=new ArrayList<>();int chosen=0;for(int i=0;i<events.size();i++){JsonObject e=events.get(i);if(floor(e)!=floor(events.get(eventIndex)))continue;String type=HistoryIndex.str(e,"type");if(!Arrays.asList("decision","build_change").contains(type))continue;String title=friendly(type);if(type.equals("decision"))for(JsonElement c:HistoryIndex.array(e,"candidates"))if(c.isJsonObject()&&HistoryIndex.str(c.getAsJsonObject(),"candidate_id").equals(HistoryIndex.str(e,"candidate_id")))title+= " · "+("card".equals(HistoryIndex.str(c.getAsJsonObject(),"type"))?card(HistoryIndex.obj(c.getAsJsonObject(),"card")):friendly(HistoryIndex.str(c.getAsJsonObject(),"type")));if(i==eventIndex)chosen=focusEvents.size();focusEvents.add(i);labels.add(fit(title,Settings.WIDTH*.37f));}focusMenu=focusEvents.isEmpty()?null:dropdown(labels.toArray(new String[0]));if(focusMenu!=null)focusMenu.setSelectedIndex(chosen);}
+    /** Ledger already returns the final attempt in record order. Raw views need no ancestry walk. */
+    static List<JsonObject> attemptRecords(JsonArray records,int selection,List<String> branches){
+        if(selection==0)return spireledger.stats.Ledger.finalPath(records).records;
+        List<JsonObject> out=new ArrayList<>();
+        if(selection<1||selection-2>=branches.size())return out;
+        for(JsonElement item:records)if(item.isJsonObject()){
+            JsonObject e=item.getAsJsonObject();
+            if(selection==1||branches.get(selection-2).equals(HistoryIndex.str(e,"branch_id")))out.add(e);
+        }
+        return out;
+    }
     void prepareFloors(){
         List<String> branches=new ArrayList<>(selected.branches);if(branchMenu==null){List<String> labels=new ArrayList<>();labels.add(tr("最终尝试确认路径","Confirmed final attempt"));labels.add(tr("所有原始尝试","All original attempts"));for(int i=0;i<branches.size();i++)labels.add(tr("尝试 ","Attempt ")+(i+1));branchMenu=dropdown(labels.toArray(new String[0]));}
-        List<JsonObject> finalPath=spireledger.stats.Ledger.finalPath(HistoryIndex.array(detail,"records")).records;viewRecords.clear();events.clear();for(JsonElement item:HistoryIndex.array(detail,"records"))if(item.isJsonObject()){JsonObject e=item.getAsJsonObject();boolean include=branchSelection==0?finalPath.contains(e):branchSelection==1||branchSelection-2<branches.size()&&branches.get(branchSelection-2).equals(HistoryIndex.str(e,"branch_id"));if(!include)continue;viewRecords.add(e);if(Arrays.asList("decision","build_change","load","floor","ending","coverage","turn_snapshot","turn_rollback").contains(HistoryIndex.str(e,"type")))events.add(e);}
+        viewRecords=attemptRecords(HistoryIndex.array(detail,"records"),branchSelection,branches);
+        events.clear();
+        for(JsonObject e:viewRecords)switch(HistoryIndex.str(e,"type")){
+            case "decision":case "build_change":case "load":case "floor":case "ending":case "coverage":case "turn_snapshot":case "turn_rollback":events.add(e);
+        }
         TreeSet<Integer> floors=new TreeSet<>();for(JsonObject e:events)floors.add(floor(e));floorOrder=new ArrayList<>(floors);floorIndex=selected.current?Math.max(0,floorOrder.size()-1):0;focusFloor();
     }
     void makeLines(){floorSave=null;if(events.isEmpty()){lines.clear();add(tr("该尝试没有可查看的楼层记录。","No floor records in this attempt."));return;}int selectedFloor=floor(events.get(eventIndex));floorIndex=Math.max(0,floorOrder.indexOf(selectedFloor));if(expandedDeck){makeDetailLines();return;}lines.clear();lineOffset=0;Arrays.fill(sectionRows,0);section(0,tr("第 ","Floor ")+selectedFloor+tr(" 层 · 选择与构筑"," · Choices and build"));
