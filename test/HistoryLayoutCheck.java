@@ -8,6 +8,10 @@ public final class HistoryLayoutCheck {
  static JsonObject deck(JsonObject... cards){JsonObject s=new JsonObject();JsonArray d=new JsonArray();for(JsonObject c:cards)d.add(c);s.add("deck",d);return s;}
  public static void main(String[] args){
   ToDoubleFunction<String> width=s->s.codePoints().map(c->c>127?10:c=='W'?9:4).sum();
+  int[] calls={0};ToDoubleFunction<String> counted=s->{calls[0]++;return width.applyAsDouble(s);};
+  check(HistoryLayout.wrap(" 牌组\n😀 ",60,counted).equals(Collections.singletonList("牌组 😀"))&&calls[0]==1,"a fitting cell needs one measurement, got "+calls[0]);
+  check(HistoryLayout.wrap("😀W",1,width).equals(Arrays.asList("😀","W")),"an over-wide glyph still advances one code point");
+  check(HistoryLayout.wrap("",1,width).equals(Collections.singletonList("")),"empty cell keeps one line");
   for(String text:Arrays.asList("中文长牌组武装升级永久值", "WWiiiiWWiii", "😀中文😀永久值", "averylongwordwithoutspaces")){
    List<String> lines=HistoryLayout.wrap(text,24,width);check(String.join("",lines).equals(text),"codepoints retained");for(String line:lines)check(width.applyAsDouble(line)<=24,"pixel bound");
   }
