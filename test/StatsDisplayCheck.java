@@ -14,6 +14,11 @@ public final class StatsDisplayCheck {
  public static void main(String[] args)throws Exception{
   Map<String,Metric> metrics=new LinkedHashMap<>();
   for(Metric m:Arrays.asList(rate("pick:1:Low",1,100,100,"ok"),rate("pick:1:High",8,10,10,"ok"),rate("pick:2:NextAct",10,10,10,"ok"),rate("pick:1:Missing",100,100,100,"missing"),rate("pick:1:MoreSamples",16,20,20,"ok"),rate("pick:1:Zero",0,10,10,"zero"),rate("pick:1:A",8,10,10,"ok")))metrics.put(m.key,m);
+  check(StatsScreen.pageKeys(metrics.keySet(),Arrays.asList("pick:","skip:"),2).equals(Collections.singletonList("pick:2:NextAct")),"only the visible act enters sorting");
+  Set<String> shop=new LinkedHashSet<>(Arrays.asList("win","purchase:Card","remove:shop:1:Bash","purchase:2:Relic"));
+  List<String> prefixes=Arrays.asList("purchase:","remove:shop:");
+  check(StatsScreen.pageKeys(shop,prefixes,0).equals(Arrays.asList("purchase:Card","remove:shop:1:Bash","purchase:2:Relic")),"totals and per-act rows in source order");
+  check(StatsScreen.pageKeys(shop,prefixes,1).equals(Collections.singletonList("remove:shop:1:Bash")),"act view drops totals and unrelated families");
   List<String> keys=new ArrayList<>(metrics.keySet());keys.sort(StatsScreen.metricOrder(metrics));
   check(keys.equals(Arrays.asList("pick:1:MoreSamples","pick:1:A","pick:1:High","pick:1:Low","pick:1:Zero","pick:1:Missing","pick:2:NextAct")),"Act groups, displayed value descending, sample/name ties, missing last: "+keys);
   List<String> months=Arrays.asList("2026-10","2026-09");Stats.Filter filter=new Stats.Filter();filter.days=30;
