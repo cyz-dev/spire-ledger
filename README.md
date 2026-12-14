@@ -161,7 +161,7 @@ beta.3 已发布，相对 beta.2 的改动：
 
 ## 从源码构建
 
-需要支持 `javac --release 8` 的 JDK、本机游戏及上述依赖，还需要 SaveStateMod 1.3.0 的 JAR。脚本不会下载或分发游戏本体。
+需要 JDK 8 或支持 --release 8 的较新 JDK、本机游戏及上述依赖，还需要 SaveStateMod 1.3.0 的 JAR。脚本不会下载或分发游戏本体。
 
 ```powershell
 ./build.ps1 -Game '<游戏目录>' -SaveStateSource '<SaveStateMod-1.3.0.jar 的完整路径>' -Check
@@ -172,7 +172,9 @@ beta.3 已发布，相对 beta.2 的改动：
 原生游戏测试入口见 `integration-stats-ui.ps1`、`integration-stats-options.ps1` 和 `integration-replay.ps1`；真实对局布局测试依赖维护者本地记录。总览与 Boss 标准率另有独立 Python 校验：
 
 ```powershell
-javac -encoding UTF-8 --release 8 -cp "build\gson;build\stats-classes" -d build\dump test\StatsDump.java
+. ./tools/paths.ps1
+$javaTarget=Get-SpireJava8Target
+javac -encoding UTF-8 @javaTarget -cp "build\gson;build\stats-classes" -d build\dump test\StatsDump.java
 java -cp "build\gson;build\stats-classes;build\dump" spireledger.stats.StatsDump "<游戏目录>\runs" 0 build\dump-out
 python test/check_overview.py --runs "<游戏目录>\runs" --slot 0 --java build/dump-out/overview.tsv --ids build/dump-out/overview-ids.tsv
 python test/check_boss_standardized.py --runs "<游戏目录>\runs" --slot 0 --java build/dump-out/boss-shares.tsv
@@ -181,3 +183,12 @@ python test/check_boss_standardized.py --runs "<游戏目录>\runs" --slot 0 --j
 仓库不附带游戏本体、SaveStateMod 或构建好的 jar；协作者测试时使用维护者提供的构建，或按上面的命令自行构建。
 
 许可：自有代码 GPL-3.0（见 [LICENSE](LICENSE)）。内嵌的改造 SaveState 来自 boardengineer 的 STSStateSaver，MIT 许可；它和其他第三方组件的说明见 [NOTICE.txt](NOTICE.txt)。
+
+
+### AI 对照和候选筛选
+
+卡牌页和导出页可勾选排除无色牌，整屏重新统计。统计长图支持按幕导出商店购买和删牌次数。「时间、牌组与金币」页显示分档牌数和样本量。在「个人统计 → 总览」点击「导出总览」，可一次保存当前筛选的总览长图、CSV 与筛选信息，点击「打开文件夹」查看结果。
+
+总览页可以切换到 AI 参考视图，对照 Apotheosis 网络在 A20 铁甲下的贪心对局。数据来自 [StS-Apotheosis/Greedy5M-001](https://huggingface.co/datasets/StS-Apotheosis/Greedy5M-001)，CC BY 4.0，作者 Kevin Kainan Li。Mod 不含这份数据：用 [`tools/greedy5m`](tools/greedy5m/README.md) 离线生成汇总 `~/.spire-ledger/reference/greedy5m-summary.json` 后，任何存档位的总览页都会出现「查看 AI 样本」按钮。汇总的统计口径版本和当前 Mod 不一致时不会显示，需要重新生成。
+
+用 JDK 8 构建时自动使用 `-source 8 -target 8`，较新 JDK 使用 `--release 8`。

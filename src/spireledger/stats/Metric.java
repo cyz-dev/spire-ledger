@@ -26,6 +26,13 @@ public final class Metric implements Cloneable {
     /** Wilson score interval of a proportion, used by rates that are written without a Metric row (card rows). */
     public static double[] wilson(double numerator,double denominator){double n=denominator,z=1.96;
         if(n<=0)return null;double p=numerator/n,z2=z*z,center=(p+z2/(2*n))/(1+z2/n),half=z*Math.sqrt(p*(1-p)/n+z2/(4*n*n))/(1+z2/n);return new double[]{Math.max(0,center-half),Math.min(1,center+half)};}
+    /** This row under another display filter of the same sample; a copy only when its status changes. */
+    Metric forFilter(Stats.Filter f){
+        if(key.startsWith("coverage:"))return this;
+        String next=Metrics.status(this,f);
+        if(next.equals(status))return this;
+        Metric copy=copy();copy.status=next;return copy;
+    }
     /** A number the views may show: not missing, not under the minimum sample, not hidden by a result filter. */
     public boolean shown(){return status.equals("ok")||status.equals("zero");}
 }

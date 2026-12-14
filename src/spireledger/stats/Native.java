@@ -26,7 +26,8 @@ final class Native {
         return new int[]{b1==Integer.MAX_VALUE?17:b1+1,b2==Integer.MAX_VALUE?34:b2+1,b3<0?52:b3};}
     static int act(int[] b,int floor){return floor<=b[0]?1:floor<=b[1]?2:floor<=b[2]?3:4;}
 
-    static Run read(JsonObject o,String dir,String file){
+    static Run read(JsonObject o,String dir,String file){return read(o,dir,file,null);}
+    static Run read(JsonObject o,String dir,String file,Map<String,String> traceIds){
         Run r=new Run();r.sources.add(N);r.playId=str(o,"play_id");r.nativeFile=dir+"/"+file;r.id=r.playId.isEmpty()?"native-file:"+r.nativeFile:r.playId;
         r.character=text(o,"character_chosen");r.seed=text(o,"seed_played");r.ascension=Fact.of(integer(o,"ascension_level"),N);r.floorReached=Fact.of(integer(o,"floor_reached"),N);
         Double stamp=number(o,"timestamp");r.time=stamp==null?Fact.missing(N):Fact.of((long)(stamp*1000),N);r.playtime=Fact.amount(number(o,"playtime"),N);
@@ -65,12 +66,19 @@ final class Native {
                 r.neowOffers=Fact.of(offers,N);}}
         r.gold=goldEstimate(o);r.score=Fact.of(integer(o,"score"),N);
         // TinyCat's purge families; a field the file does not carry stays out, so an all-absent record is missing, not zero.
-        if(isArray(o,"items_purged")||isArray(o,"event_choices")||isArray(o,"campfire_choices")||isArray(o,"relics")||o.get("neow_bonus_log")!=null){
+        if(traceIds!=null)r.purges=TraceArchive.removals(o);
+        else if(isArray(o,"items_purged")||isArray(o,"event_choices")||isArray(o,"campfire_choices")||isArray(o,"relics")||o.get("neow_bonus_log")!=null){
             int shop=arr(o,"items_purged").size(),event=0,neow=0,campfire=0,cage=strings(arr(o,"relics")).contains("Empty Cage")?2:0;
             for(JsonElement e:arr(o,"event_choices"))if(e.isJsonObject())event+=strings(arr(e.getAsJsonObject(),"cards_removed")).size();
             if(o.get("neow_bonus_log")!=null&&o.get("neow_bonus_log").isJsonObject())neow=strings(arr(obj(o,"neow_bonus_log"),"cardsRemoved")).size();
             for(JsonElement e:arr(o,"campfire_choices"))if(e.isJsonObject()){JsonObject c=e.getAsJsonObject();if("PURGE".equals(str(c,"key"))&&!str(c,"data").isEmpty())campfire++;}
-            Map<String,Integer> purges=new LinkedHashMap<>();purges.put("shop",shop);purges.put("event",event);purges.put("neow",neow);purges.put("campfire",campfire);purges.put("empty_cage",cage);purges.put("total",shop+event+neow+campfire+cage);
+            Map<String,Integer> purges=new LinkedHashMap<>();
+            if(isArray(o,"items_purged"))purges.put("shop",shop);
+            if(isArray(o,"event_choices"))purges.put("event",event);
+            if(isArray(obj(o,"neow_bonus_log"),"cardsRemoved"))purges.put("neow",neow);
+            if(isArray(o,"campfire_choices"))purges.put("campfire",campfire);
+            if(isArray(o,"relics"))purges.put("empty_cage",cage);
+            if(!purges.isEmpty())purges.put("total",shop+event+neow+campfire+cage);
             r.purges=Fact.of(purges,N);
         }
 
@@ -79,7 +87,9 @@ final class Native {
             for(JsonElement e:arr(o,"card_choices"))if(e.isJsonObject()){JsonObject c=e.getAsJsonObject();Integer floor=integer(c,"floor");String picked=str(c,"picked");if(floor==null||picked.isEmpty())continue;
                 String kind=picked.equals("SKIP")?"skip":picked.equals("Singing Bowl")?"bowl":"card";Set<String> offered=new LinkedHashSet<>();for(String id:strings(arr(c,"not_picked")))offered.add(cardId(id));if(kind.equals("card"))offered.add(cardId(picked));
                 // .run never says whether the bowl was on offer, so these screens stay out of the bowl rate.
-                screens.add(new Run.Screen(act(b,floor),floor,offered,kind,kind.equals("card")?cardId(picked):"","unknown",N,null));}
+                String chosen=kind.equals("card")?cardId(picked):"";
+                if(traceIds!=null){offered=new TraceArchive.Offers(offered,traceIds);chosen=traceIds.computeIfAbsent(chosen,s->s);}
+                screens.add(new Run.Screen(act(b,floor),floor,offered,kind,chosen,"unknown",N,null));}
             r.screens=Fact.of(screens,N);}
         if(isArray(o,"boss_relics")){List<Run.BossOffer> offers=new ArrayList<>();for(JsonElement e:arr(o,"boss_relics")){if(!e.isJsonObject()){offers.add(null);continue;}JsonObject c=e.getAsJsonObject();String picked=str(c,"picked");
                 Set<String> offered=new LinkedHashSet<>(strings(arr(c,"not_picked")));if(!picked.isEmpty())offered.add(picked);offered.add("SKIP");offers.add(new Run.BossOffer(offered,picked.isEmpty()?"SKIP":picked));}
@@ -94,14 +104,23 @@ final class Native {
         if(isArray(o,"items_purged")){Map<String,Integer> m=new LinkedHashMap<>();m.put("purges",arr(o,"items_purged").size());for(String id:strings(arr(o,"items_purged")))m.merge("remove:shop:"+cardId(id),1,Integer::sum);r.counts.put("purges",Fact.of(m,N));}
         if(isArray(o,"campfire_choices")){Map<String,Integer> m=new LinkedHashMap<>();for(JsonElement e:arr(o,"campfire_choices"))if(e.isJsonObject()){JsonObject c=e.getAsJsonObject();String key=str(c,"key"),id=cardId(str(c,"data"));m.merge("campfire:"+key,1,Integer::sum);
                 if(key.equals("SMITH")&&!id.isEmpty())m.merge("upgrade:campfire:"+id,1,Integer::sum);if(key.equals("PURGE")&&!id.isEmpty())m.merge("remove:campfire:"+id,1,Integer::sum);}
-            r.counts.put("campfire",Fact.of(m,N));r.campfires=Campfire.build(o,r.character.or(""),b,r.maxAct.known()&&r.maxAct.value>=4);}
+            r.counts.put("campfire",Fact.of(m,N));r.campfires=traceIds!=null?TraceArchive.fires(o,traceIds):Campfire.build(o,r.character.or(""),b,r.maxAct.known()&&r.maxAct.value>=4);}
         // RunHistoryPlus logs every drink per floor; vanilla potions_floor_usage kept only the last floor in most real files, so RHP wins. TinyCat caps a floor at 9.
         if(isArray(o,"potion_use_per_floor")){Map<Integer,Integer> byFloor=new HashMap<>();JsonArray uses=arr(o,"potion_use_per_floor");int total=0;
             for(int i=0;i<uses.size();i++)if(uses.get(i).isJsonArray()){int used=Math.min(uses.get(i).getAsJsonArray().size(),9);byFloor.put(i+1,used);total+=used;}
             Map<String,Integer> m=new LinkedHashMap<>();m.put("potions",total);r.counts.put("potions",Fact.of(m,Fact.RHP));r.potionsByFloor=Fact.of(byFloor,Fact.RHP);}
         else if(isArray(o,"potions_floor_usage")){Map<String,Integer> m=new LinkedHashMap<>();Map<Integer,Integer> byFloor=new HashMap<>();JsonArray uses=arr(o,"potions_floor_usage");m.put("potions",uses.size());for(JsonElement e:uses){Integer floor=integer(e);if(floor!=null)byFloor.merge(floor,1,Integer::sum);}
             r.counts.put("potions",Fact.of(m,N));r.potionsByFloor=Fact.of(byFloor,N);}
-        r.counts.put(ACTS,Fact.of(acts(o,b),N));return r;
+        r.counts.put(ACTS,Fact.of(acts(o,b),N));
+        if(traceIds!=null)for(Map.Entry<String,Fact<Map<String,Integer>>> entry:r.counts.entrySet()){
+            Map<String,Integer> compact=new LinkedHashMap<>();
+            for(Map.Entry<String,Integer> e:entry.getValue().value.entrySet()){
+                String k=e.getKey();
+                compact.put(traceIds.computeIfAbsent(k,s->s),e.getValue());
+            }
+            entry.setValue(Fact.of(compact,N));
+        }
+        return r;
     }
 
     /** Count family of act-split occurrences: "&lt;act&gt;|&lt;key&gt;", act 0 when the floor is unknown; "has|&lt;field&gt;" marks each field present, so an absent one stays missing. */

@@ -13,7 +13,15 @@ public final class StatsDisplayCheck {
  static Metric rate(String key,double n,double d,int samples,String status){Metric m=new Gson().fromJson("{\"key\":\""+key+"\",\"kind\":\"rate\",\"status\":\""+status+"\"}",Metric.class);m.numerator=n;m.denominator=d;m.samples=samples;return m;}
  static Metric mean(String key,double n,int samples,String status){Metric m=new Gson().fromJson("{\"key\":\""+key+"\",\"kind\":\"mean\",\"status\":\""+status+"\"}",Metric.class);m.numerator=n;m.denominator=1;m.samples=samples;return m;}
  public static void main(String[] args)throws Exception{
+  check("Swift Potion".equals(StatsScreen.potionTextId("SwiftPotion"))&&"BloodPotion".equals(StatsScreen.potionTextId("BloodPotion")),"legacy and new potion ids");
+  check("shop".equals(PickRateChart.kindName(5))&&"hp-loss".equals(PickRateChart.kindName(4)),"shop export distinct from HP loss");
   Map<String,Metric> metrics=new LinkedHashMap<>();
+  List<List<String>> ai=PickRateChart.overviewGroups(metrics,true),player=PickRateChart.overviewGroups(metrics,false);
+  check(ai.size()==6&&!ai.get(0).contains("streak_best")&&player.get(0).contains("streak_best"),"overview streak visibility");
+  check(ai.get(1).size()==6&&ai.get(1).contains("purge_total")&&ai.get(2).size()==8&&ai.get(3).size()==4,"five sources, deck and acts");
+  Csv.Table hidden=new Csv.Table("overview");hidden.add("","","","win",rate("win",37,39,39,"hidden_by_result_filter"));
+  String hiddenCsv=Csv.body(Collections.singletonList(hidden));
+  check(!hiddenCsv.contains("37")&&hiddenCsv.contains("结果筛选隐藏"),"hidden rate stays out of CSV");
   for(Metric m:Arrays.asList(rate("pick:1:Low",1,100,100,"ok"),rate("pick:1:High",8,10,10,"ok"),rate("pick:2:NextAct",10,10,10,"ok"),rate("pick:1:Missing",100,100,100,"missing"),rate("pick:1:MoreSamples",16,20,20,"ok"),rate("pick:1:Zero",0,10,10,"zero"),rate("pick:1:A",8,10,10,"ok")))metrics.put(m.key,m);
   check(StatsScreen.pageKeys(metrics.keySet(),Arrays.asList("pick:","skip:"),2).equals(Collections.singletonList("pick:2:NextAct")),"only the visible act enters sorting");
   Set<String> shop=new LinkedHashSet<>(Arrays.asList("win","purchase:Card","remove:shop:1:Bash","purchase:2:Relic"));
@@ -88,7 +96,8 @@ public final class StatsDisplayCheck {
   String[] model=Csv.body(Arrays.asList(new Csv.Table("模型").addModel("1","标准率","S","Bash",42.5,"%",rate("pick:1:Bash",1,4,4,"ok")).addModel("1","标准率","","Small",9.0,"%",rate("pick:1:Small",1,5,1,"below_min_sample")))).split("\r\n");
   String[] fitted=model[1].split(",",-1),thin=model[2].split(",",-1);
   check(fitted[5].equals("42.5")&&fitted[7].isEmpty()&&fitted[8].isEmpty()&&fitted[11].isEmpty()&&fitted[9].equals("4")&&thin[5].isEmpty()&&thin[10].equals("样本不足"),"model rows write the fitted value without counts or interval and stay blank under the minimum: "+Arrays.toString(model));
-  Path root=Files.createTempDirectory("sl-native-charset");Path dir=Files.createDirectory(root.resolve("1_IRONCLAD"));
+  Path root=Files.createTempDirectory("sl-native-charset");
+  Path dir=Files.createDirectory(root.resolve("1_IRONCLAD"));
   String gbk="{\"character_chosen\":\"IRONCLAD\",\"play_id\":\"gbk-run\",\"timestamp\":1.0,\"floor_reached\":2,\"victory\":false,\"killed_by\":\"Jaw Worm\",\"score_breakdown\":[\"爬塔的楼层 (2): 10\"]}";
   Files.write(dir.resolve("1.run"),gbk.getBytes(Charset.forName("GBK")));
   String bom="\uFEFF{\"character_chosen\":\"IRONCLAD\",\"play_id\":\"bom-run\",\"timestamp\":2.0,\"floor_reached\":2,\"victory\":false,\"killed_by\":\"Jaw Worm\"}";

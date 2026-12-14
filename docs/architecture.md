@@ -164,3 +164,13 @@ State Notes 仓库在 M0 完成后冻结为历史，不再发布。
 - **捕获门与恢复门分开（用户决定，2026-11-04，issue #27）**：`TurnAdapter.restoreReady()` 是“把快照写回游戏”的门，要求 `turnStartCurrentAction == null`、`monsterQueue` 空、四组 effect 全空、`phase == WAITING_ON_USER`、`endTurnButton.enabled`；拿它当捕获门时玩家可操作的回合里几乎总有一项不成立，`TurnRecorder.observe()` 因此在 beta.2 和 beta.3 里大多静默返回。捕获改用 `TurnAdapter.capturable()`：战斗房间、无界面、`cardQueue / actions / preTurnActions / currentAction` 空、`!turnHasEnded`、`!isEndingTurn`，不检查进行中的特效；出过牌也照样捕获，用 `played` 与 `reason`（`player_turn_ready` / `mid_turn_after_N_cards`）区分“回合开头”与“回合中途”。这撤销了 P4 原先“不采纳放宽录制条件”的决定，理由是同批数据的实测结果：PR #23 构建的 6–7 场战斗录到 48 / 78 / 40 条 `turn_snapshot`、0 条 `missing`；beta.3 的一局 6 场战斗只建立 2 个 `combat_id`、录到 1 条 `recorded` + 1 条 `missing`，其余战斗一条事件都没有。代价是“重打此回合”可能落在回合中间，界面用 `blocker` 与 `played` 说明落点。
 - **P5 求解器驱动标记**：PR #23 让 `actor()` 询问求解器的 `solverDriving()`，并把它加进 `SolverReplay.contract()`。这改变了合同 v1 的成员列表，旧求解器会因此被判为不支持重打，按 AGENTS.md 第 2 节第 7 条要先与求解器一侧商定合同 v2；`StateMod.reviewedMod()` 无条件放行求解器也要随之按版本下限收紧。
 
+
+### AI 对照和候选筛选
+
+Greedy5M 参考数据完全在游戏外处理，游戏只读一份汇总文件（用户决定，2026-12-14：账本数据不进游戏目录，离线能算完的统计不放进游戏里算）。
+
+1. `tools/greedy5m/convert.py`（Python，依赖 sts-trace 和 self-sts-engine 1.2.0）从 [Greedy5M-001](https://huggingface.co/datasets/StS-Apotheosis/Greedy5M-001) 下载 parquet 分片，用引擎重放每局，写成每局一行的投影 `pNN.jsonl.gz`，同时写出原版无色牌 ID 表 `colorless-ids.json`。投影行沿用原版 `.run` 字段，另加 `ai_last_deck_size`、`ai_event_removals`、`ai_neow_removals`、`ai_cage_removals`，以及火堆的 `ai_options`、`ai_act`、`ai_pool`、`ai_grid`。`killed_by` 在核实了死于哪场战斗时填遭遇名，未定位或引擎中止时填 `AI_` 前缀的结局标记。
+2. `spireledger.stats.TraceReport` 的 `main` 用统计内核读投影（`TraceArchive.scan`，`play_id` 全局唯一），每 512 局按 6 个切片（两种胜负口径乘以全部、仅胜、仅败）汇总，同时算排除无色牌的选牌屏和标准率拟合，最多 3 个工作线程各写一个切片。它只接受同质的 A20、无日期、无放弃、胜负已知、战斗字段齐备的铁甲投影，不符合就报错退出。
+3. 游戏从 `~/.spire-ledger/reference/greedy5m-summary.json` 读汇总（`TraceReport.read`）。文件记有 `format`、`trace`、`metrics`、`standardized` 版本和来源说明，任何一个版本和当前代码不同就拒绝显示，并提示重新生成。`TraceReport.view` 只在固定筛选（铁甲、A20、不限日期、来源与种子）下返回结果，最少样本门槛在显示时用 `Metrics.status` 重新判定。
+
+改变投影字段、统计逻辑或汇总结构时，更新 `TraceReport.VERSION`。

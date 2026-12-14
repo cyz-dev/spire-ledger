@@ -30,19 +30,34 @@ public final class Metrics {
     static Fact<Boolean> survived(Run r,int n){Integer last=r.maxAct.or(null);if(last==null)return n==1?Fact.missing(""):Fact.notApplicable();if(n>last)return Fact.notApplicable();if(n<last)return Fact.of(true,r.maxAct.source);
         if(n==3&&Boolean.TRUE.equals(r.act3.or(null)))return Fact.of(true,r.act3.source);String o=r.outcome.or(null);return o==null?Fact.missing(r.outcome.source):Fact.of(o.equals("victory"),r.outcome.source);}
 
+    public static final List<String> DECK_BANDS=Collections.unmodifiableList(Arrays.asList("0–14","15–19","20–24","25–29","30–34","35–39","40+"));
+    static int deckBand(int size){return Math.min(DECK_BANDS.size()-1,Math.max(0,size/5-2));}
     void runLevel(){
-        get("runs",COUNT,"run","",null).count(runs.size());for(String o:OUTCOMES)get("outcome:"+o,COUNT,"run","",null);
+        int[] bands=new int[DECK_BANDS.size()];
+        Metric total=get("runs",COUNT,"run","",null);total.numerator+=runs.size();total.samples=1;
+        for(String o:OUTCOMES)get("outcome:"+o,COUNT,"run","",null);
         Metric win=get("win",RATE,"run","","result",true),time=get("time",MEAN,"run","seconds","playtime"),deck=get("deck_size",MEAN,"run","cards","deck");
         Metric gold=get("gold_gained",MEAN,"run","gold","gold"),exact=get("gold_gained:exact",MEAN,"run","gold","gold_exact"),guess=get("gold_gained:estimated",MEAN,"run","gold","gold_estimated");
-        Metric score=get("score",MEAN,"run","score","score"),purgeTotal=get("purge_total",MEAN,"run","cards","purges"),purgeShop=get("purge_shop",MEAN,"run","cards","purges"),purgeEvent=get("purge_event",MEAN,"run","cards","purges");
+        Metric score=get("score",MEAN,"run","score","score");
+        String[] sources={"total","shop","event","neow","campfire","empty_cage"};
+        Metric[] removals=new Metric[sources.length];
+        for(int i=0;i<sources.length;i++){
+            String key="purge_"+sources[i];removals[i]=get(key,MEAN,"run","cards",key);
+        }
         for(Run r:runs){Boolean w=Stats.win(r,f.heart);String o=r.outcome.or("unknown");out.get("outcome:"+(OUTCOMES.contains(o)?o:"unknown")).count(1);
             if(w==null)win.excluded++;else win.add(w?1:0,1);cover("result","run",w==null?0:1,1);
             if(r.playtime.known())time.add(r.playtime.value,1);cover("playtime","run",r.playtime.known()?1:0,1);
-            if(r.deckSize.known())deck.add(r.deckSize.value,1);cover("deck","run",r.deckSize.known()?1:0,1);
+            if(r.deckSize.known()){deck.add(r.deckSize.value,1);bands[deckBand(r.deckSize.value)]++;}cover("deck","run",r.deckSize.known()?1:0,1);
             boolean estimated=r.gold.status==Fact.Status.ESTIMATED;if(r.gold.known()){gold.add(r.gold.value,1);(estimated?guess:exact).add(r.gold.value,1);if(estimated){gold.estimated++;guess.estimated++;}}
             cover("gold","run",r.gold.known()?1:0,1);cover("gold_exact","run",r.gold.known()&&!estimated?1:0,1);cover("gold_estimated","run",estimated?1:0,1);
             if(r.score.known()){score.add(r.score.value,1);cover("score","run",1,1);}else cover("score","run",0,1);
-            if(r.purges.known()){Map<String,Integer> p=r.purges.value;purgeTotal.add(p.getOrDefault("total",0),1);purgeShop.add(p.getOrDefault("shop",0),1);purgeEvent.add(p.getOrDefault("event",0),1);cover("purges","run",1,1);}else cover("purges","run",0,1);
+            for(int i=0;i<sources.length;i++){
+                Integer n=r.purges.known()?r.purges.value.get(sources[i]):null;
+                Metric m=removals[i];cover(m.cover,"run",n==null?0:1,1);
+                if(n!=null){m.add(n,1);
+                    if(Fact.NATIVE.equals(r.purges.source)&&r.purges.value.getOrDefault("empty_cage",0)>0&&(i==0||"empty_cage".equals(sources[i])))m.estimated++;
+                }
+            }
             if(r.deck.known())for(String id:r.deck.value){Metric m=get("holding:"+id,RATE,"run","","deck",true);if(w==null)m.excluded++;else m.add(w?1:0,1);}
             if(r.neow.known())related("neow:"+r.neow.value,w);// Coverage is the rate rows' denominator (metrics.md 6.3): runs with the whole option set, not just the pick.
             if(r.neow.status!=Fact.Status.NOT_APPLICABLE)cover("neow","run",r.neowOffers.known()?1:0,1);
@@ -54,16 +69,20 @@ public final class Metrics {
             if("death".equals(o))get(r.killedBy.known()?"death_count:"+r.killedBy.value:"death_count_unknown",COUNT,"run","",null).count(1);
             if(r.unresolvedPath)get("unresolved_path",COUNT,"run","",null).count(1);
         }
+        for(int i=0;i<bands.length;i++){
+            Metric band=rate("deck_band:"+DECK_BANDS.get(i),"run","deck");
+            band.numerator+=bands[i];band.denominator=deck.denominator;band.samples=deck.samples;
+        }
     }
 
     /**
      * metrics.md 6.1: the longest and the current win streak over the filtered sequence in play order. An unknown result is
-     * skipped whole, so it neither breaks nor extends the streak. The class is not read: every consecutive win counts, so the
+     * skipped whole, so it neither breaks nor extends the streak; so is a run without a timestamp, which has no place in play order. The class is not read: every consecutive win counts, so the
      * all-classes view never comes out shorter than one class only because the player switched class.
      */
     void streaks(){
         List<Run> order=new ArrayList<>(runs);Collections.reverse(order);int best=0,len=0,known=0;
-        for(Run r:order){Boolean w=Stats.win(r,f.heart);if(w==null)continue;known++;len=w?len+1:0;if(len>best)best=len;}
+        for(Run r:order){Boolean w=r.time.known()?Stats.win(r,f.heart):null;if(w==null)continue;known++;len=w?len+1:0;if(len>best)best=len;}
         if(known==0)return; // no run has a known result, so both rows are missing (metrics.md 6.1)
         // One value per selection: the denominator stays 1 and samples carries the runs the streak was counted over, as the campfire pool row does.
         Metric current=get("streak_current",MEAN,"run","runs",null,true),longest=get("streak_best",MEAN,"run","runs",null,true);
@@ -75,13 +94,18 @@ public final class Metrics {
         Set<String> seen=new HashSet<>();for(String key:offers){if(key==null||key.isEmpty()||!seen.add(key))continue;rate("neow:"+key,"run",null).add(key.equals(picked)?1:0,1);}}}
 
     /** Card reward screens from the merged source (metrics.md 6.2); known automation is left out of every choice ranking (3.4, plan A). */
+    final Map<Integer,Map<String,Metric>> picks=new HashMap<>();
     void screens(){boolean byScreen=true;for(Run r:runs)byScreen&=r.combats.known();
         for(Run r:runs){Set<Integer> floors=new HashSet<>();
             if(r.screens.known())for(Run.Screen s:r.screens.value){floors.add(s.floor);
                 if("known_automation".equals(s.actor)){get("reward_automation_excluded",COUNT,"choice_set","",null).count(1);continue;}
                 get("reward:"+s.act,COUNT,"choice_set","","reward").count(1);rate("skip:"+s.act,"choice_set","reward").add(s.kind.equals("skip")?1:0,1);
                 if(Boolean.TRUE.equals(s.bowlOffered))rate("bowl:"+s.act,"choice_set","reward").add(s.kind.equals("bowl")?1:0,1);
-                for(String c:s.offered)rate("pick:"+s.act+":"+c,"choice","reward").add(s.kind.equals("card")&&s.picked.equals(c)?1:0,1);
+                Map<String,Metric> options=picks.computeIfAbsent(s.act,k->new HashMap<>());
+                for(String c:s.offered){
+                    Metric m=options.get(c);if(m==null){m=rate("pick:"+s.act+":"+c,"choice","reward");options.put(c,m);}
+                    m.add(s.kind.equals("card")&&s.picked.equals(c)?1:0,1);
+                }
                 rate("reward_source:unknown","choice_set","reward").add("unknown".equals(s.actor)?1:0,1);}
             // Coverage per expected screen: won normal, elite and act-1/2 boss fights (metrics.md 6.2, proposed); by run when a run's fights are unknown.
             if(byScreen){int expected=0,have=0;for(Run.Combat c:r.combats.value)if((c.room.equals("M")||c.room.equals("E")||c.room.equals("B")&&c.act<=2)&&!died(r,c)){expected++;if(floors.contains(c.floor))have++;}cover("reward","choice_set",have,expected);}
@@ -168,8 +192,12 @@ public final class Metrics {
      * the forced red key: it leaves both the pool and the Recall row.
      */
     void campfires(){
-        CampfireAgg agg=new CampfireAgg();
+        CampfireAgg agg=new CampfireAgg();addFires(agg);finishFires(agg);
+    }
+    void addFires(CampfireAgg agg){
         for(Run r:runs){if(!r.campfires.known())continue;for(Run.Campfire c:r.campfires.value)agg.add(c,c.act>=1&&c.act<5?c.act:0);}
+    }
+    void finishFires(CampfireAgg agg){
         for(int act=1;act<5;act++)agg.fold(act,0);
         for(int act=0;act<5;act++){if(agg.visits[act]<=0)continue;
             double poolAvg=agg.poolSum[act]/agg.visits[act],baseline=poolAvg>0?100.0/poolAvg:0;

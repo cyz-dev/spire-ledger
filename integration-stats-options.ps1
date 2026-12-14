@@ -13,7 +13,8 @@ Copy-Item "$workshop\1605833019\BaseMod.jar" "$instance\mods"
 Copy-Item "$workshop\1609158507\StSLib.jar" "$instance\mods"
 Copy-Item "$PSScriptRoot\build\SpireLedger.jar" "$instance\mods"
 $cp="$instance\desktop-1.0.jar;$instance\ModTheSpire.jar;$instance\mods\*"
-& javac '-J-Dfile.encoding=UTF-8' -encoding UTF-8 --release 8 -proc:none -cp $cp -d "$instance\probe-classes" "$PSScriptRoot\test\StatsOptionsProbe.java"
+$javaTarget=Get-SpireJava8Target
+& javac '-J-Dfile.encoding=UTF-8' -encoding UTF-8 @javaTarget -proc:none -cp $cp -d "$instance\probe-classes" "$PSScriptRoot\test\StatsOptionsProbe.java"
 if($LASTEXITCODE -ne 0){throw 'StatsOptionsProbe compile failed'}
 [IO.File]::WriteAllText("$instance\probe-classes\ModTheSpire.json",'{"modid":"spire-ledger-stats-options-probe","name":"Native Rate Options Probe","version":"0.1.0","dependencies":["spire-ledger"]}',$utf8)
 & jar cf "$instance\mods\NativeStatsOptionsProbe.jar" -C "$instance\probe-classes" .
