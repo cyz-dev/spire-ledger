@@ -8,19 +8,21 @@ import java.util.function.ToDoubleFunction;
 final class HistoryLayout {
     static List<String> wrap(String input,double width,ToDoubleFunction<String> measure){
         List<String> lines=new ArrayList<>();String text=input.replace('\r',' ').replace('\n',' ');int start=0;
+        if(text.isEmpty()||measure.applyAsDouble(text)<=width){lines.add(text.trim());return lines;}
         while(start<text.length()){
             int end=start,best=start,wordBreak=-1;
             while(end<text.length()){
                 int next=end+Character.charCount(text.codePointAt(end));
-                if(measure.applyAsDouble(text.substring(start,next))>width&&best>start)break;
+                boolean overflow=measure.applyAsDouble(text.substring(start,next))>width;
+                if(overflow&&best>start)break;
                 best=next;if(Character.isWhitespace(text.codePointAt(end)))wordBreak=end;end=next;
-                if(measure.applyAsDouble(text.substring(start,next))>width)break;
+                if(overflow)break;
             }
             if(best<text.length()&&wordBreak>start)best=wordBreak;
             lines.add(text.substring(start,best).trim());start=best;
             while(start<text.length()&&Character.isWhitespace(text.codePointAt(start)))start+=Character.charCount(text.codePointAt(start));
         }
-        if(lines.isEmpty())lines.add("");return lines;
+        return lines;
     }
     static String fit(String text,double width,ToDoubleFunction<String> measure){
         if(measure.applyAsDouble(text)<=width)return text;

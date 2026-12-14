@@ -180,6 +180,12 @@ public final class StatsCheck {
   Map<String,String> heartWins=new TreeMap<>(),act3Wins=new TreeMap<>();
   for(String[] e:new String[][]{{"H","win","win"},{"V3","loss","win"},{"D4","loss","win"},{"AB","loss","loss"},{"D1","loss","loss"},{"ledger:L-act3","loss","win"},{"ledger:L-legacy-win","unknown","win"},{"NU","unknown","unknown"},{"ledger:L-legacy-death","unknown","unknown"}}){heartWins.put(e[0],e[1]);act3Wins.put(e[0],e[2]);}
   for(boolean basis:new boolean[]{true,false})for(boolean abandon:new boolean[]{false,true})for(String result:Arrays.asList("all","win","loss")){Stats.Filter f=filter(basis,result,abandon);Stats.Selection sel=Stats.select(index,f,100000);Map<String,Metric> m=Metrics.compute(sel,f);
+   Gson gson=new Gson();String original=gson.toJson(m);Map<String,Metric> adjusted=m;
+   for(int minimum:new int[]{5,10,20,1}){
+    f.minSamples=minimum;adjusted=Metrics.withMinimum(adjusted,minimum);
+    check(gson.toJson(adjusted).equals(gson.toJson(Metrics.compute(sel,f))),"minimum "+minimum+" matches full computation for "+result);
+    check(original.equals(gson.toJson(m)),"changing the threshold preserves the original metrics");
+   }
    Set<String> want=new TreeSet<>();int wins=0,losses=0,unknowns=0;for(Map.Entry<String,String> e:(basis?heartWins:act3Wins).entrySet()){if(e.getKey().equals("AB")&&!abandon)continue;String v=e.getValue();if(v.equals("win"))wins++;if(v.equals("loss"))losses++;if(v.equals("unknown"))unknowns++;if(result.equals("all")||result.equals(v))want.add(e.getKey());}
    String what=(basis?"heart":"act3")+"/"+result+"/abandon="+abandon;check(ids(sel).equals(want),what+": runs "+ids(sel)+" want "+want);check(sel.excluded.get("incomplete")==1,what+": incomplete counted out");check(abandon||sel.excluded.get("abandon")==1,what+": abandon counted out");
    if(result.equals("all")){check(is(m(m,"win"),wins,wins+losses)&&m(m,"win").excluded==unknowns&&m(m,"win").status.equals("ok"),what+": win "+m(m,"win").numerator+"/"+m(m,"win").denominator);}

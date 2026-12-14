@@ -8,6 +8,15 @@ public final class RunReviewCheck {
     static void check(boolean condition,String message){if(!condition)throw new AssertionError(message);}
     static JsonObject mod(String id,String version){JsonObject m=new JsonObject();m.addProperty("id",id);m.addProperty("version",version);return m;}
     public static void main(String[] args){
+        JsonArray attempts=new JsonArray();List<String> branches=Arrays.asList("a","b");
+        JsonObject point=json("{type:'checkpoint',branch_id:'a',seq:1,checkpoint_id:'save'}"),old=json("{type:'floor',branch_id:'a',seq:2,floor:4}");
+        JsonObject load=json("{type:'load',branch_id:'b',seq:3,parent_checkpoint_id:'save',parent_status:'local_checkpoint_found'}"),end=json("{type:'ending',branch_id:'b',seq:4}");
+        for(JsonObject e:Arrays.asList(point,old,load,end))attempts.add(e);
+        check(HistoryScreen.attemptRecords(attempts,0,branches).equals(Arrays.asList(point,load,end)),"final path stops at the parent checkpoint");
+        check(HistoryScreen.attemptRecords(attempts,1,branches).equals(Arrays.asList(point,old,load,end)),"raw attempts preserve file order");
+        check(HistoryScreen.attemptRecords(attempts,2,branches).equals(Arrays.asList(point,old))&&HistoryScreen.attemptRecords(attempts,3,branches).equals(Arrays.asList(load,end)),"individual branches preserve their own records");
+        load.addProperty("parent_status","unknown");
+        check(HistoryScreen.attemptRecords(attempts,0,branches).equals(Arrays.asList(load,end)),"unresolved parent stays out of the final path");
         JsonObject unsupportedRun=json("{snapshots:[{floor:6,availability:'unsupported'},{floor:10,availability:'unsupported'}]}");
         check(HistoryScreen.turnUnavailableReason(unsupportedRun,6).equals("unsupported"),"floor with an unsupported point explains the mod combination");
         check(HistoryScreen.turnUnavailableReason(unsupportedRun,56).equals("unsupported"),"floor without points in an unsupported run still explains the mod combination");

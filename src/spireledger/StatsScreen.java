@@ -13,7 +13,7 @@ import java.util.concurrent.Future;
 import spireledger.stats.*;
 /** Native personal statistics surface; no replacement of the game's or another mod's StatsScreen. Every number comes from spireledger.stats. */
 final class StatsScreen implements DropdownMenuListener {
- final PickRateChart chart=new PickRateChart(this);Map<String,Metric> metrics=new LinkedHashMap<>();Map<Integer,Standardized.Act> standard=new TreeMap<>();Map<Integer,Map<String,Double>> reportShares=new TreeMap<>();Standardized.Act neowStandard;Map<Integer,Standardized.Act> bossStandard=new TreeMap<>();Map<String,Double> neowShares=new LinkedHashMap<>();Map<Integer,Map<String,Double>> bossShares=new TreeMap<>();DropdownMenu chartKind,chartAct,chartBossAct,rateMenu,choiceRateMenu,chartCampfireRate,campfireMenu,eventRateMenu;int rateMode,choiceMode,campfireMode,eventMode;final Hitbox exportButton=new Hitbox(220*Settings.scale,36*Settings.scale);
+ final PickRateChart chart=new PickRateChart(this);Map<String,Metric> metrics=new LinkedHashMap<>();boolean sharesReady;Map<Integer,Map<String,Double>> reportShares=new TreeMap<>();Map<String,Double> neowShares=new LinkedHashMap<>();Map<Integer,Map<String,Double>> bossShares=new TreeMap<>();DropdownMenu chartKind,chartAct,chartBossAct,rateMenu,choiceRateMenu,chartCampfireRate,campfireMenu,eventRateMenu;int rateMode,choiceMode,campfireMode,eventMode;final Hitbox exportButton=new Hitbox(220*Settings.scale,36*Settings.scale);
  final HistoryScreen host;Stats.Index index=new Stats.Index();Stats.Selection selection=new Stats.Selection();Future<Stats.Index> task;boolean requested,advanced;int theme,offset;
  final Hitbox[] themes=new Hitbox[4];final Hitbox advancedButton=new Hitbox(180*Settings.scale,36*Settings.scale);
  /** actFilter narrows every page whose rows are grouped by act; hpSplit is the actual-HP-loss view (all, healed, not healed). */
@@ -41,7 +41,26 @@ final class StatsScreen implements DropdownMenuListener {
  long month(int index,boolean end){return month(months,index,end);}
  static long month(List<String> months,int index,boolean end){if(index<=0||index>months.size())return 0;String[] parts=months.get(index-1).split("-");Calendar c=Calendar.getInstance();c.clear();c.set(Integer.parseInt(parts[0]),Integer.parseInt(parts[1])-1,1);if(end)c.add(Calendar.MONTH,1);return c.getTimeInMillis();}
  static void dateRange(Stats.Filter filter,int mode,List<String> months,int from,int to){filter.days=0;filter.from=mode==1?month(months,from,false):0;filter.to=mode==1?month(months,to,true):0;}
- @Override public void changedSelectionTo(DropdownMenu menu,int row,String option){for(int i=0;i<filters.length;i++)if(menu==filters[i])selected[i]=row;if(menu==actMenu||menu==bossActMenu){actFilter=row;offset=0;rebuild();return;}if(menu==hpSplitMenu){hpSplit=row;offset=0;rebuild();return;}if(menu==chartKind){chart.kind=row;chart.offset=0;chart.message="";chart.act=row==3?Math.min(chart.act,2):chart.act;chart.mode=chartMode(row);DropdownMenu rate=row==0?rateMenu:row==1?chartCampfireRate:row==2||row==3?choiceRateMenu:null;if(rate!=null)rate.setSelectedIndex(chart.mode);chart.rebuild(metrics);return;}if(menu==chartAct){chart.act=row==4?0:row+1;chart.rebuild(metrics);return;}if(menu==chartBossAct){chart.act=row==2?0:row+1;chart.rebuild(metrics);return;}if(menu==chartCampfireRate){rateMode=row;rateMenu.setSelectedIndex(row);offset=0;chart.mode=rateMode;chart.rebuild(metrics);return;}if(menu==rateMenu){rateMode=row;chartCampfireRate.setSelectedIndex(row);offset=0;chart.mode=rateMode;rebuild();return;}if(menu==choiceRateMenu){choiceMode=row;offset=0;chart.mode=choiceMode;rebuild();return;}if(menu==campfireMenu){campfireMode=row;offset=0;rebuild();return;}if(menu==eventRateMenu){eventMode=row;offset=0;rebuild();return;}if(menu==category){categoryIndex=row;resetAct();}if(menu==fromMonth)fromIndex=row;if(menu==toMonth)toIndex=row;offset=0;rebuild();}
+ @Override public void changedSelectionTo(DropdownMenu menu,int row,String option){
+  for(int i=0;i<filters.length;i++)if(menu==filters[i])selected[i]=row;
+  if(menu==filters[5]&&filter.slot==CardCrawlGame.saveSlot&&!metrics.isEmpty()){
+   filter.minSamples=minimum();metrics=Metrics.withMinimum(metrics,filter.minSamples);clearShares();offset=0;showPage();return;
+  }
+  if(menu==actMenu||menu==bossActMenu){actFilter=row;offset=0;showPage();return;}
+  if(menu==hpSplitMenu){hpSplit=row;offset=0;showPage();return;}
+  if(menu==chartKind){chart.kind=row;chart.offset=0;chart.message="";chart.act=row==3?Math.min(chart.act,2):chart.act;chart.mode=chartMode(row);DropdownMenu rate=row==0?rateMenu:row==1?chartCampfireRate:row==2||row==3?choiceRateMenu:null;if(rate!=null)rate.setSelectedIndex(chart.mode);chart.rebuild(metrics);return;}
+  if(menu==chartAct){chart.act=row==4?0:row+1;chart.rebuild(metrics);return;}
+  if(menu==chartBossAct){chart.act=row==2?0:row+1;chart.rebuild(metrics);return;}
+  if(menu==chartCampfireRate){rateMode=row;rateMenu.setSelectedIndex(row);offset=0;chart.mode=rateMode;chart.rebuild(metrics);return;}
+  if(menu==rateMenu){rateMode=row;chartCampfireRate.setSelectedIndex(row);offset=0;chart.mode=rateMode;showPage();return;}
+  if(menu==choiceRateMenu){choiceMode=row;offset=0;chart.mode=choiceMode;showPage();return;}
+  if(menu==campfireMenu){campfireMode=row;offset=0;showPage();return;}
+  if(menu==eventRateMenu){eventMode=row;offset=0;showPage();return;}
+  if(menu==category){categoryIndex=row;resetAct();offset=0;showPage();return;}
+  if(menu==fromMonth)fromIndex=row;
+  if(menu==toMonth)toIndex=row;
+  offset=0;rebuild();
+ }
  int chartMode(int kind){return kind==4?0:kind==2||kind==3?choiceMode:rateMode;}
  // Rows are spaced by the dropdown's scaled height so boxes never overlap at any resolution.
  float row(int i){return Settings.HEIGHT*.825f-i*58*Settings.scale;}int monthRow(){return 2;}int advancedRow(){return selected[2]==1?3:2;}
@@ -82,6 +101,14 @@ final class StatsScreen implements DropdownMenuListener {
  boolean hiddenRow(String key){if(theme!=2||categoryIndex!=6)return false;if(key.startsWith("act_hp_loss:"))return false;
   if(hpSplit==0)return key.startsWith("hp_loss_heal:")||key.startsWith("hp_loss_noheal:");
   return !key.startsWith(hpSplit==1?"hp_loss_heal:":"hp_loss_noheal:");}
+ static List<String> pageKeys(Set<String> keys,List<String> prefixes,int act){
+  List<String> out=new ArrayList<>();String target=String.valueOf(act);
+  for(String key:keys)for(String prefix:prefixes)if(key.startsWith(prefix)){
+   if(act==0||target.equals(actOf(key)))out.add(key);
+   break;
+  }
+  return out;
+ }
  static boolean actualRow(String key){return key.startsWith("bowl:");}
  /** The HP-loss page ranks each act by mean loss, with the act's per-run total above it; other pages keep their own order. */
  Comparator<String> ordered(){Comparator<String> base=metricOrder(metrics);
@@ -110,10 +137,14 @@ final class StatsScreen implements DropdownMenuListener {
  Map<Integer,Map<String,Double>> reportedShares(){return reportShares;}
  Map<String,Double> reportedShares(int act){return reportShares.get(Integer.valueOf(act));}
  /** Shares over the rows this filter actually shows, renormalized to 100; a screen type left with fewer than two rows is unavailable. */
- void reported(){reportShares.clear();neowShares.clear();bossShares.clear();
+ void reported(){
+  Map<Integer,Standardized.Act> standard=Standardized.compute(selection.runs),bossStandard=Standardized.computeBoss(selection.runs);
+  Standardized.Act neowStandard=Standardized.computeNeow(selection.runs);
   for(Map.Entry<Integer,Standardized.Act> e:standard.entrySet()){Map<String,Double> out=normalize(e.getValue(),"pick:"+e.getKey()+":","skip:"+e.getKey());if(out!=null)reportShares.put(e.getKey(),out);}
   Map<String,Double> neow=normalize(neowStandard,"neow:",null);if(neow!=null)neowShares.putAll(neow);
-  for(Map.Entry<Integer,Standardized.Act> e:bossStandard.entrySet()){Map<String,Double> out=normalize(e.getValue(),"boss:"+e.getKey()+":",null);if(out!=null)bossShares.put(e.getKey(),out);}}
+  for(Map.Entry<Integer,Standardized.Act> e:bossStandard.entrySet()){Map<String,Double> out=normalize(e.getValue(),"boss:"+e.getKey()+":",null);if(out!=null)bossShares.put(e.getKey(),out);}
+  sharesReady=true;
+ }
  /** Fitted share per visible row of one screen type; null when fewer than two fitted rows remain. skipKey maps that row onto the fit's SKIP. */
  Map<String,Double> normalize(Standardized.Act fitted,String prefix,String skipKey){if(fitted==null||!fitted.available)return null;double total=0;Map<String,Double> raw=new LinkedHashMap<>();
   for(Metric m:metrics.values())if(m.shown()){String id=m.key.startsWith(prefix)?m.key.substring(prefix.length()):skipKey!=null&&m.key.equals(skipKey)?Standardized.SKIP:null;
@@ -128,9 +159,20 @@ final class StatsScreen implements DropdownMenuListener {
  boolean rateShown(){return theme==3||theme==1&&(categoryIndex==0||categoryIndex==3||categoryIndex==4);}
  boolean campfireShown(){return theme==2&&categoryIndex==4;}
  String reasonName(String r){switch(r){case "abandon":return tr("放弃","abandoned");case "incomplete":return tr("未完成","incomplete");case "mode":return tr("每日/自定义/无尽","daily/custom/endless");case "conflict":return tr("冲突","conflicts");case "practice":return tr("练习","practice");case "fixture":return tr("夹具","fixtures");case "current":return tr("进行中","in progress");case "result_unknown":return tr("胜负未知","result unknown");case "slot":return tr("存档位","save slot");default:return r;}}
- void rebuild(){filter.character=host.characters[selected[0]];filter.ascension=selected[1]-1;dateRange(filter,selected[2],months,fromIndex,toIndex);filter.heart=selected[3]==0;filter.includeAbandon=selected[4]==1;filter.minSamples=new int[]{1,5,10,20}[selected[5]];
+ void rebuild(){recompute();showPage();}
+ int minimum(){return new int[]{1,5,10,20}[selected[5]];}
+ void recompute(){filter.character=host.characters[selected[0]];filter.ascension=selected[1]-1;dateRange(filter,selected[2],months,fromIndex,toIndex);filter.heart=selected[3]==0;filter.includeAbandon=selected[4]==1;filter.minSamples=minimum();
   filter.source=new String[]{"all",Fact.NATIVE,Fact.LEDGER}[selected[6]];filter.slOnly=selected[7]==1;filter.result=new String[]{"all","win","loss"}[selected[8]];filter.slot=com.megacrit.cardcrawl.core.CardCrawlGame.saveSlot;
-  selection=Stats.select(index,filter,System.currentTimeMillis());metrics=Metrics.compute(selection,filter);standard=Standardized.compute(selection.runs);neowStandard=Standardized.computeNeow(selection.runs);bossStandard=Standardized.computeBoss(selection.runs);reported();chart.mode=chartMode(chart.kind);chart.rebuild(metrics);List<Run> runs=selection.runs;display.clear();metricRows.clear();
+  selection=Stats.select(index,filter,System.currentTimeMillis());metrics=Metrics.compute(selection,filter);
+  clearShares();
+ }
+ void clearShares(){sharesReady=false;reportShares.clear();neowShares.clear();bossShares.clear();}
+ /** Page, act and presentation changes keep the current sample. Exports need every rate mode. */
+ void showPage(){
+  if(filter.slot!=CardCrawlGame.saveSlot||metrics.isEmpty())recompute();
+  if(!sharesReady&&(theme==3||rateShown()&&mode()==1))reported();
+  if(theme==3){chart.mode=chartMode(chart.kind);chart.rebuild(metrics);}
+  List<Run> runs=selection.runs;display.clear();metricRows.clear();
   display.add(tr("合并对局 · 当前 ","Merged runs · Selected ")+runs.size()+tr(" 局 · 胜利口径："," runs · Wins: ")+(filter.heart?tr("杀心","Heart"):tr("通过第三幕","act 3 cleared"))+tr(" · 结果："," · Result: ")+new String[]{tr("全部","all"),tr("仅胜","wins"),tr("仅败","losses")}[selected[8]]);
   if(advanced)display.add(tr("当前存档位 ","Current save slot ")+filter.slot+tr(" · 已读取：原版 "," · Read: native ")+index.nativeFiles+tr(" 个文件，构筑记录 "," files, Ledger records ")+index.ledgerRecords+tr(" 局 · 读取错误 "," runs · Read errors ")+index.errors.size());
   if(requested&&status.isEmpty()&&index.nativeFiles==0&&!Files.isDirectory(Paths.get("runs")))display.add(tr("未找到原版历史目录。","Native run history directory was not found."));
@@ -142,9 +184,10 @@ final class StatsScreen implements DropdownMenuListener {
   else if(theme==0&&categoryIndex==3){for(String k:Arrays.asList("time","deck_size","gold_gained","gold_gained:exact","gold_gained:estimated"))line(metrics.get(k));}
   else {List<String> prefixes=new ArrayList<>();if(theme==0)prefixes.addAll(categoryIndex==1?Arrays.asList("act:"):Arrays.asList("death_count:","death_count_unknown"));else if(theme==1){if(categoryIndex==0)prefixes.addAll(Arrays.asList("pick:","skip:","bowl:","reward_source:","reward_automation"));if(categoryIndex==1)prefixes.add("holding:");if(categoryIndex==2){prefixes.add("upgrade:");prefixes.add("remove:");}if(categoryIndex==3)prefixes.add(mode()==2?"related:neow:":"neow:");if(categoryIndex==4)prefixes.add(mode()==2?"related:boss:":"boss:");}
    else {if(categoryIndex==0)prefixes.add("damage_act:");if(categoryIndex==1){prefixes.add("death:");prefixes.add("death_act:");}if(categoryIndex==2){prefixes.add("potions");prefixes.add("encounter_potions_act:");}if(categoryIndex==3){prefixes.add("purchase:");prefixes.add("remove:shop:");}if(categoryIndex==5)prefixes.add(mode()==2?"related:event:":"event:");if(categoryIndex==6){prefixes.add("act_hp_loss:");prefixes.add("hp_loss:");prefixes.add("hp_loss_heal:");prefixes.add("hp_loss_noheal:");}}
-   int before=display.size();if(theme==2&&categoryIndex==4)campfirePage();else{List<String> keys=new ArrayList<>(metrics.keySet());keys.sort(ordered());String act="";for(String key:keys){boolean match=false;for(String prefix:prefixes)if(key.startsWith(prefix)){match=true;break;}
-     if(!match||hiddenRow(key))continue;String next=actOf(key);
-     if(actFilter>0&&actShown()&&(next==null||!next.equals(String.valueOf(actFilter))))continue;
+   int before=display.size();if(theme==2&&categoryIndex==4)campfirePage();else{
+     List<String> keys=pageKeys(metrics.keySet(),prefixes,actShown()?actFilter:0);
+     keys.removeIf(this::hiddenRow);keys.sort(ordered());String act="";
+     for(String key:keys){String next=actOf(key);
      if(next!=null&&!next.equals(act)){display.add(actHeader(key,next));act=next;}line(metrics.get(key));}if(before==display.size())display.add(tr("该项未记录。","Not recorded."));}
   }
   if(theme==1&&categoryIndex==1)display.add(tr("这是持牌对局的相关胜率，不是选这张牌带来的收益。","Association among final decks, not the benefit of choosing a card."));
@@ -257,8 +300,8 @@ String quantity(double n){return n==(long)n?String.valueOf((long)n):String.forma
   host.cancel.update();if(host.cancel.hb.clicked||InputHelper.pressedEscape){host.cancel.hb.clicked=false;chart.dispose();host.close();return;}
   for(DropdownMenu d:visibleMenus())d.update();if(openDropdown())return;
   List<Hitbox> controls=new ArrayList<>(Arrays.asList(host.latestTab,host.historyTab,host.home));controls.addAll(Arrays.asList(themes));for(DropdownMenu d:visibleMenus())controls.add(d.getHitbox());controls.addAll(Arrays.asList(clearButton,refreshButton,advancedButton,host.prev,host.next,host.cancel.hb));if(theme==3){controls.add(exportButton);}host.controller(controls);
-  for(int i=0;i<themes.length;i++)if(host.click(themes[i])){theme=i;if(theme==3){rateMenu.setSelectedIndex(rateMode);choiceRateMenu.setSelectedIndex(choiceMode);chartCampfireRate.setSelectedIndex(rateMode);eventRateMenu.setSelectedIndex(eventMode);campfireMenu.setSelectedIndex(campfireMode);}resetCategory();rebuild();}
-  if(host.click(advancedButton)){advanced=!advanced;dismissMenus();offset=0;rebuild();}
+  for(int i=0;i<themes.length;i++)if(host.click(themes[i])){theme=i;if(theme==3){rateMenu.setSelectedIndex(rateMode);choiceRateMenu.setSelectedIndex(choiceMode);chartCampfireRate.setSelectedIndex(rateMode);eventRateMenu.setSelectedIndex(eventMode);campfireMenu.setSelectedIndex(campfireMode);}resetCategory();showPage();}
+  if(host.click(advancedButton)){advanced=!advanced;dismissMenus();offset=0;showPage();}
   if(host.click(clearButton)){Arrays.fill(selected,0);for(DropdownMenu d:filters)d.setSelectedIndex(0);categoryIndex=0;category.setSelectedIndex(0);fromIndex=toIndex=0;fromMonth.setSelectedIndex(0);toMonth.setSelectedIndex(0);resetAct();offset=0;rebuild();}
   if(host.click(refreshButton)){if(theme==3&&chart.lastExport!=null){try{java.awt.Desktop.getDesktop().open(chart.lastExport.toFile());}catch(Exception e){chart.message=tr("无法打开文件夹：","Cannot open folder: ")+chart.lastExport;}}else{requested=false;host.refresh();}}
   if(theme==3&&host.click(exportButton)){if(!chart.exportable())chart.message=tr("当前筛选没有可导出的记录。","No records to export in this selection.");else chart.exportRequested=true;}
