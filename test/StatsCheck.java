@@ -23,6 +23,13 @@ public final class StatsCheck {
  static String[] act123(){return new String[]{"1:M:Jaw Worm:10","16:B:Hexaghost:20","33:B:Champ:15","50:B:Time Eater:10","51:B:Awakened One:12"};}
  static String[] plus(String[] a,String... b){List<String> l=new ArrayList<>(Arrays.asList(a));l.addAll(Arrays.asList(b));return l.toArray(new String[0]);}
  static Stats.NativeFile nf(JsonObject run,String dir,String file){return new Stats.NativeFile(run,dir,file);}
+ // --- streak fixtures (metrics.md 6.1): one fixed time and class per run, so play order is the argument order ---
+ static JsonObject at(JsonObject run,long time,String character){run.addProperty("timestamp",time);run.addProperty("character_chosen",character);return run;}
+ static JsonObject streakWin(String id,long time,String character){return at(nativeRun(id,20,55,true,null,plus(act123(),"52:B:The Heart:8")),time,character);}
+ static JsonObject streakLoss(String id,long time,String character){return at(nativeRun(id,20,10,false,"Jaw Worm","1:M:Jaw Worm:10"),time,character);}
+ /** No victory and no killed_by: the outcome is unknown, not a loss (metrics.md 3.1). */
+ static JsonObject streakUnknown(String id,long time,String character){return at(nativeRun(id,20,3,null,null),time,character);}
+ static Stats.Index nativeRuns(JsonObject... runs){List<Stats.NativeFile> files=new ArrayList<>();for(int i=0;i<runs.length;i++)files.add(nf(runs[i],"IRONCLAD",(i+1)+".run"));return Stats.build(files,Collections.<Ledger>emptyList());}
 
  // --- Ledger fixtures ---
  static JsonObject doc(String schema,String runId,String playId){JsonObject d=parse("{\"records\":[]}");d.addProperty("schema",schema);JsonObject m=new JsonObject();m.addProperty("run_id",runId);m.addProperty("seed",SEED);if(playId!=null)m.addProperty("play_id",playId);m.addProperty("save_slot",0);d.add("metadata",m);return d;}
@@ -42,10 +49,10 @@ public final class StatsCheck {
  static String dump(Stats.Index index,Stats.Filter f){Stats.Selection s=Stats.select(index,f,100000);return new Gson().toJson(new TreeMap<>(Metrics.compute(s,f)))+ids(s)+s.excluded;}
 
  public static void main(String[] args)throws Exception{
-  liveEndings();automation();
+  liveEndings();automation();streaks();
   Path root=Paths.get(args[0]),src=Paths.get(args[1]);
   oldAssertions(root);gapsAndCombinations();neowBossCampfire();export();boundary(src);
-  System.out.println("StatsCheck PASS: StatsIndex assertions migrated, metrics.md section 10 gaps, 3 result filters x abandon x 2 win bases, shuffled read order, save slot sources, TinyCat export, Ledger automation flag, Gson-only stats package");
+  System.out.println("StatsCheck PASS: StatsIndex assertions migrated, metrics.md section 10 gaps, 3 result filters x abandon x 2 win bases, shuffled read order, save slot sources, TinyCat export, Ledger automation flag, win streaks, Gson-only stats package");
  }
 
  /** The run-level automation flag drives the "solver used" mark on export images; native .run cannot tell. */
@@ -55,6 +62,43 @@ public final class StatsCheck {
   check(Boolean.TRUE.equals(Stats.build(Collections.emptyList(),Arrays.asList(ledger(auto))).runs.get(0).automation.or(null)),"a confirmed known-automation decision marks the run");
   JsonObject human=doc(Recorder.SCHEMA,"human-one","human-play");JsonArray humanRecords=records(human);decision(humanRecords,"d1","",1,1,10,"card");add(humanRecords,ending("victory",1,10,true,true),"",4);
   check(Boolean.FALSE.equals(Stats.build(Collections.emptyList(),Arrays.asList(ledger(human))).runs.get(0).automation.or(null)),"a human-only Ledger run is not marked as automation");
+ }
+
+ /** metrics.md 6.1: streaks walk the filtered sequence in play order, skip unknown results whole, and rotate classes only in the all-classes view. */
+ static void streaks(){
+  // Play order: win, win, loss, win, win, win.
+  Stats.Index index=nativeRuns(streakWin("k1",100,"IRONCLAD"),streakWin("k2",200,"IRONCLAD"),streakLoss("k3",300,"IRONCLAD"),
+      streakWin("k4",400,"IRONCLAD"),streakWin("k5",500,"IRONCLAD"),streakWin("k6",600,"IRONCLAD"));
+  Stats.Filter one=new Stats.Filter();one.character="IRONCLAD";
+  Map<String,Metric> single=metrics(index,one);
+  check(m(single,"streak_best").numerator==3&&m(single,"streak_current").numerator==3,"one class: longest 3 and current 3 ("+m(single,"streak_best").numerator+"/"+m(single,"streak_current").numerator+")");
+  check(m(single,"streak_best").samples==6&&m(single,"streak_best").status.equals("ok"),"every run with a known result is a streak sample");
+  // The class is never read, so the all-classes view reports the same streak as the one-class view.
+  Map<String,Metric> all=metrics(index,new Stats.Filter());
+  check(m(all,"streak_best").numerator==3&&m(all,"streak_current").numerator==3,"the class is not read: all classes match one class");
+  // Wins in five different classes still chain five.
+  Stats.Index rotation=nativeRuns(streakWin("r1",100,"IRONCLAD"),streakWin("r2",200,"THE_SILENT"),streakWin("r3",300,"DEFECT"),
+      streakWin("r4",400,"WATCHER"),streakWin("r5",500,"IRONCLAD"));
+  check(metrics(rotation,new Stats.Filter()).get("streak_best").numerator==5,"wins in five different classes chain five");
+  // An unknown result between two wins is skipped whole.
+  Stats.Index skipped=nativeRuns(streakWin("u1",100,"IRONCLAD"),streakUnknown("u2",200,"THE_SILENT"),streakWin("u3",300,"IRONCLAD"));
+  Map<String,Metric> skip=metrics(skipped,one);
+  check(m(skip,"streak_best").numerator==2&&m(skip,"streak_current").numerator==2&&m(skip,"streak_best").samples==2,"a skipped result neither breaks nor extends and is no sample");
+  // A skipped run is no sample and does not reset the count, whatever class it is.
+  Stats.Index ghost=nativeRuns(streakWin("g1",100,"IRONCLAD"),streakUnknown("g2",200,"WATCHER"),streakWin("g3",300,"IRONCLAD"));
+  check(metrics(ghost,new Stats.Filter()).get("streak_best").numerator==2,"a skipped run does not reset the streak under any class");
+  // A trailing loss empties only the current streak; a trailing unknown result leaves it standing.
+  Map<String,Metric> tail=metrics(nativeRuns(streakWin("e1",100,"IRONCLAD"),streakWin("e2",200,"IRONCLAD"),streakLoss("e3",300,"IRONCLAD")),one);
+  check(m(tail,"streak_best").numerator==2&&m(tail,"streak_current").numerator==0,"a trailing loss empties the current streak but not the longest");
+  check(metrics(nativeRuns(streakWin("t1",100,"IRONCLAD"),streakWin("t2",200,"IRONCLAD"),streakUnknown("t3",300,"IRONCLAD")),one).get("streak_current").numerator==2,"a trailing unknown result keeps the current streak");
+  // A filtered-out run occupies no place: the Silent loss between two Ironclad wins is gone, not a break.
+  Stats.Index mixed=nativeRuns(streakWin("m1",100,"IRONCLAD"),streakLoss("m2",200,"THE_SILENT"),streakWin("m3",300,"IRONCLAD"));
+  check(metrics(mixed,one).get("streak_best").numerator==2,"a filtered-out run occupies no place in the sequence");
+  // Both rows are win-rate metrics (metrics.md 6.1), so the result filters hide them; an all-unknown selection has no rows.
+  Map<String,Metric> onlyWins=metrics(index,filter(true,"win",false));
+  check(m(onlyWins,"streak_best").status.equals("hidden_by_result_filter")&&StatsScreen.streakNumber(m(onlyWins,"streak_current"))==null,"only-wins hides both streak rows");
+  Map<String,Metric> none=metrics(nativeRuns(streakUnknown("n1",100,"IRONCLAD")),one);
+  check(!none.containsKey("streak_best")&&!none.containsKey("streak_current"),"an all-unknown selection has no streak rows");
  }
 
  /** The StatsIndexCheck assertions that still hold under metrics-v1; changed ones say what changed. */

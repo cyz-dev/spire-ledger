@@ -14,7 +14,7 @@ public final class Metrics {
     final List<Run> runs;final Stats.Filter f;final Map<String,Metric> out=new LinkedHashMap<>();final Map<String,double[]> cover=new LinkedHashMap<>();final Map<String,String> coverUnits=new HashMap<>();
     Metrics(List<Run> runs,Stats.Filter f){this.runs=runs;this.f=f;}
 
-    public static Map<String,Metric> compute(Stats.Selection s,Stats.Filter f){Metrics m=new Metrics(s.runs,f);m.runLevel();m.neow();m.screens();m.combats();m.counts();m.countsByAct();m.campfires();return m.finish();}
+    public static Map<String,Metric> compute(Stats.Selection s,Stats.Filter f){Metrics m=new Metrics(s.runs,f);m.runLevel();m.streaks();m.neow();m.screens();m.combats();m.counts();m.countsByAct();m.campfires();return m.finish();}
 
     Metric get(String key,String kind,String unit,String measure,String cover,boolean winRate){return out.computeIfAbsent(key,k->new Metric(k,kind,unit,measure,cover,winRate));}
     Metric get(String key,String kind,String unit,String measure,String cover){return get(key,kind,unit,measure,cover,false);}
@@ -54,6 +54,20 @@ public final class Metrics {
             if("death".equals(o))get(r.killedBy.known()?"death_count:"+r.killedBy.value:"death_count_unknown",COUNT,"run","",null).count(1);
             if(r.unresolvedPath)get("unresolved_path",COUNT,"run","",null).count(1);
         }
+    }
+
+    /**
+     * metrics.md 6.1: the longest and the current win streak over the filtered sequence in play order. An unknown result is
+     * skipped whole, so it neither breaks nor extends the streak. The class is not read: every consecutive win counts, so the
+     * all-classes view never comes out shorter than one class only because the player switched class.
+     */
+    void streaks(){
+        List<Run> order=new ArrayList<>(runs);Collections.reverse(order);int best=0,len=0,known=0;
+        for(Run r:order){Boolean w=Stats.win(r,f.heart);if(w==null)continue;known++;len=w?len+1:0;if(len>best)best=len;}
+        if(known==0)return; // no run has a known result, so both rows are missing (metrics.md 6.1)
+        // One value per selection: the denominator stays 1 and samples carries the runs the streak was counted over, as the campfire pool row does.
+        Metric current=get("streak_current",MEAN,"run","runs",null,true),longest=get("streak_best",MEAN,"run","runs",null,true);
+        current.numerator=len;current.denominator=1;current.samples=known;longest.numerator=best;longest.denominator=1;longest.samples=known;
     }
 
     /** Neow offerings: every option on the screen is an offer, so the rate is picked / offered, not a raw count. */
