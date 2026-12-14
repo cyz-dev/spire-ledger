@@ -161,7 +161,7 @@ beta.3 已发布，相对 beta.2 的改动：
 
 ## 从源码构建
 
-需要支持 `javac --release 8` 的 JDK、本机游戏及上述依赖，还需要 SaveStateMod 1.3.0 的 JAR。脚本不会下载或分发游戏本体。
+需要 JDK 8 或支持 --release 8 的较新 JDK、本机游戏及上述依赖，还需要 SaveStateMod 1.3.0 的 JAR。脚本不会下载或分发游戏本体。
 
 ```powershell
 ./build.ps1 -Game '<游戏目录>' -SaveStateSource '<SaveStateMod-1.3.0.jar 的完整路径>' -Check
@@ -172,7 +172,9 @@ beta.3 已发布，相对 beta.2 的改动：
 原生游戏测试入口见 `integration-stats-ui.ps1`、`integration-stats-options.ps1` 和 `integration-replay.ps1`；真实对局布局测试依赖维护者本地记录。总览与 Boss 标准率另有独立 Python 校验：
 
 ```powershell
-javac -encoding UTF-8 --release 8 -cp "build\gson;build\stats-classes" -d build\dump test\StatsDump.java
+. ./tools/paths.ps1
+$javaTarget=Get-SpireJava8Target
+javac -encoding UTF-8 @javaTarget -cp "build\gson;build\stats-classes" -d build\dump test\StatsDump.java
 java -cp "build\gson;build\stats-classes;build\dump" spireledger.stats.StatsDump "<游戏目录>\runs" 0 build\dump-out
 python test/check_overview.py --runs "<游戏目录>\runs" --slot 0 --java build/dump-out/overview.tsv --ids build/dump-out/overview-ids.tsv
 python test/check_boss_standardized.py --runs "<游戏目录>\runs" --slot 0 --java build/dump-out/boss-shares.tsv

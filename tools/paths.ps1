@@ -21,3 +21,11 @@ function Start-Probe([string]$Game,[string]$Instance,[string[]]$Properties,[stri
  $props=@($Properties|ForEach-Object{$_.Trim('"') -replace '^(-D[^=]+=)([A-Za-z]:[\\/].*)$',{$_.Groups[1].Value+(ConvertTo-WslPath $_.Groups[2].Value)}})+@("-Duser.home=$linux/home","-Djava.io.tmpdir=$linux/temp")
  Start-Process -FilePath 'wsl.exe' -ArgumentList ($runner+@($linux,$Mods)+@($props|ForEach-Object{if($_ -match '\s'){'"'+$_+'"'}else{$_}})) @launch
 }
+
+# JDK 8 has no --release flag. Later compilers must still target the Java 8 API.
+function Get-SpireJava8Target {
+ $version=(& javac -version 2>&1 | Out-String).Trim()
+ if($LASTEXITCODE -ne 0){throw "javac version check failed: $version"}
+ if($version -match 'javac 1[.]8[.]'){return @('-source','8','-target','8')}
+ return @('--release','8')
+}
