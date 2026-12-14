@@ -1,4 +1,4 @@
-Spire Ledger 0.5.0
+Spire Ledger 1.0.0
 Copyright (C) 2026 CYZ
 
 Project-owned code is licensed under the GNU General Public License v3.0 (see LICENSE).
@@ -37,6 +37,11 @@ SOFTWARE.
 Metric definitions were informed by TinyCat (MI, MPL-2.0,
 https://github.com/haotiangod/tinycattrack); no TinyCat source files are included.
 Game assets, BaseMod, StSLib, ModTheSpire and native test drivers are not included.
+
+The optional AI reference view reads a summary that players build themselves with tools/greedy5m
+from Greedy5M-001 (https://huggingface.co/datasets/StS-Apotheosis/Greedy5M-001, CC BY 4.0) by
+Kevin Kainan Li, replayed with sts-trace (https://github.com/StS-Apotheosis/sts-trace, MIT).
+Neither the dataset, the summary nor sts-trace is included in the Mod jar.
 
 Relic Stats (https://github.com/ForgottenArbiter/RelicStats, v1.2.2, MIT) by ForgottenArbiter:
 src/spireledger/RelicStatsTable.java is a semantic lookup table for the relic_stats field that
