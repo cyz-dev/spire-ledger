@@ -64,7 +64,7 @@ public final class StatsCheck {
   check(Boolean.FALSE.equals(Stats.build(Collections.emptyList(),Arrays.asList(ledger(human))).runs.get(0).automation.or(null)),"a human-only Ledger run is not marked as automation");
  }
 
- /** metrics.md 6.1: streaks walk the filtered sequence in play order, skip unknown results whole, and rotate classes only in the all-classes view. */
+ /** metrics.md 6.1: streaks walk the filtered sequence in play order, skip unknown results whole and never read the class. */
  static void streaks(){
   // Play order: win, win, loss, win, win, win.
   Stats.Index index=nativeRuns(streakWin("k1",100,"IRONCLAD"),streakWin("k2",200,"IRONCLAD"),streakLoss("k3",300,"IRONCLAD"),
