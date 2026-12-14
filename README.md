@@ -184,6 +184,7 @@ python test/check_boss_standardized.py --runs "<游戏目录>\runs" --slot 0 --j
 
 许可：自有代码 GPL-3.0（见 [LICENSE](LICENSE)）。内嵌的改造 SaveState 来自 boardengineer 的 STSStateSaver，MIT 许可；它和其他第三方组件的说明见 [NOTICE.txt](NOTICE.txt)。
 
+
 ### AI 对照和候选筛选
 
 2 号档下可单独载入 Greedy5M-001 对照数据，个人档仍可切回。卡牌页和导出页可勾选排除无色牌，整屏重新统计。
@@ -193,3 +194,5 @@ python test/check_boss_standardized.py --runs "<游戏目录>\runs" --slot 0 --j
 在个人统计的「时间、牌组与金币」页查看分档牌数和样本量。
 
 在「个人统计 → 总览」点击「导出总览」，可一次保存当前筛选的总览长图、CSV 与筛选信息。点击「打开文件夹」查看结果。
+
+AI 参考集首次读取会分批计算全部、仅胜、仅败和两种胜负口径。之后自动校验并复用本机汇总，排除无色牌、样本门槛和胜负筛选可直接切换。缓存不包含个人档。用 JDK 8 构建时自动使用 -source 8 -target 8，较新 JDK 使用 --release 8。

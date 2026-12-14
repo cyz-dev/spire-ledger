@@ -34,7 +34,8 @@ public final class Metrics {
     static int deckBand(int size){return Math.min(DECK_BANDS.size()-1,Math.max(0,size/5-2));}
     void runLevel(){
         int[] bands=new int[DECK_BANDS.size()];
-        get("runs",COUNT,"run","",null).count(runs.size());for(String o:OUTCOMES)get("outcome:"+o,COUNT,"run","",null);
+        Metric total=get("runs",COUNT,"run","",null);total.numerator+=runs.size();total.samples=1;
+        for(String o:OUTCOMES)get("outcome:"+o,COUNT,"run","",null);
         Metric win=get("win",RATE,"run","","result",true),time=get("time",MEAN,"run","seconds","playtime"),deck=get("deck_size",MEAN,"run","cards","deck");
         Metric gold=get("gold_gained",MEAN,"run","gold","gold"),exact=get("gold_gained:exact",MEAN,"run","gold","gold_exact"),guess=get("gold_gained:estimated",MEAN,"run","gold","gold_estimated");
         Metric score=get("score",MEAN,"run","score","score");
@@ -70,7 +71,7 @@ public final class Metrics {
         }
         for(int i=0;i<bands.length;i++){
             Metric band=rate("deck_band:"+DECK_BANDS.get(i),"run","deck");
-            band.numerator=bands[i];band.denominator=deck.denominator;band.samples=deck.samples;
+            band.numerator+=bands[i];band.denominator=deck.denominator;band.samples=deck.samples;
         }
     }
 
@@ -96,13 +97,18 @@ public final class Metrics {
         Set<String> seen=new HashSet<>();for(String key:offers){if(key==null||key.isEmpty()||!seen.add(key))continue;rate("neow:"+key,"run",null).add(key.equals(picked)?1:0,1);}}}
 
     /** Card reward screens from the merged source (metrics.md 6.2); known automation is left out of every choice ranking (3.4, plan A). */
+    final Map<Integer,Map<String,Metric>> picks=new HashMap<>();
     void screens(){boolean byScreen=true;for(Run r:runs)byScreen&=r.combats.known();
         for(Run r:runs){Set<Integer> floors=new HashSet<>();
             if(r.screens.known())for(Run.Screen s:r.screens.value){floors.add(s.floor);
                 if("known_automation".equals(s.actor)){get("reward_automation_excluded",COUNT,"choice_set","",null).count(1);continue;}
                 get("reward:"+s.act,COUNT,"choice_set","","reward").count(1);rate("skip:"+s.act,"choice_set","reward").add(s.kind.equals("skip")?1:0,1);
                 if(Boolean.TRUE.equals(s.bowlOffered))rate("bowl:"+s.act,"choice_set","reward").add(s.kind.equals("bowl")?1:0,1);
-                for(String c:s.offered)rate("pick:"+s.act+":"+c,"choice","reward").add(s.kind.equals("card")&&s.picked.equals(c)?1:0,1);
+                Map<String,Metric> options=picks.computeIfAbsent(s.act,k->new HashMap<>());
+                for(String c:s.offered){
+                    Metric m=options.get(c);if(m==null){m=rate("pick:"+s.act+":"+c,"choice","reward");options.put(c,m);}
+                    m.add(s.kind.equals("card")&&s.picked.equals(c)?1:0,1);
+                }
                 rate("reward_source:unknown","choice_set","reward").add("unknown".equals(s.actor)?1:0,1);}
             // Coverage per expected screen: won normal, elite and act-1/2 boss fights (metrics.md 6.2, proposed); by run when a run's fights are unknown.
             if(byScreen){int expected=0,have=0;for(Run.Combat c:r.combats.value)if((c.room.equals("M")||c.room.equals("E")||c.room.equals("B")&&c.act<=2)&&!died(r,c)){expected++;if(floors.contains(c.floor))have++;}cover("reward","choice_set",have,expected);}
@@ -189,8 +195,12 @@ public final class Metrics {
      * the forced red key: it leaves both the pool and the Recall row.
      */
     void campfires(){
-        CampfireAgg agg=new CampfireAgg();
+        CampfireAgg agg=new CampfireAgg();addFires(agg);finishFires(agg);
+    }
+    void addFires(CampfireAgg agg){
         for(Run r:runs){if(!r.campfires.known())continue;for(Run.Campfire c:r.campfires.value)agg.add(c,c.act>=1&&c.act<5?c.act:0);}
+    }
+    void finishFires(CampfireAgg agg){
         for(int act=1;act<5;act++)agg.fold(act,0);
         for(int act=0;act<5;act++){if(agg.visits[act]<=0)continue;
             double poolAvg=agg.poolSum[act]/agg.visits[act],baseline=poolAvg>0?100.0/poolAvg:0;
@@ -209,10 +219,11 @@ public final class Metrics {
         }
     }
 
+    static String status(Metric m,Stats.Filter f){return m.winRate&&!f.result.equals("all")?"hidden_by_result_filter":m.kind.equals(COUNT)?(m.numerator==0?"zero":"ok"):m.denominator==0?"missing":m.samples<f.minSamples?"below_min_sample":m.numerator==0?"zero":"ok";}
     /** Status per metrics.md 1.2, 1.5 and 3.3; coverage rows follow, outside the minimum sample. */
     Map<String,Metric> finish(){
         for(Metric m:out.values()){double[] c=m.cover==null?null:cover.get(m.cover);if(c!=null){m.coverNumerator=c[0];m.coverDenominator=c[1];m.coverUnit=coverUnits.get(m.cover);}
-            m.status=m.winRate&&!f.result.equals("all")?"hidden_by_result_filter":m.kind.equals(COUNT)?(m.numerator==0?"zero":"ok"):m.denominator==0?"missing":m.samples<f.minSamples?"below_min_sample":m.numerator==0?"zero":"ok";}
+            m.status=status(m,f);}
         for(Map.Entry<String,double[]> e:cover.entrySet()){Metric m=get("coverage:"+e.getKey(),RATE,coverUnits.get(e.getKey()),"",null);m.numerator=e.getValue()[0];m.denominator=e.getValue()[1];m.samples=(int)m.denominator;m.status=m.denominator==0?"missing":m.numerator==0?"zero":"ok";}
         return out;
     }

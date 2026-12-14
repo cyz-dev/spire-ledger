@@ -385,10 +385,12 @@ final class PickRateChart {
     static String kindName(int kind){switch(kind){case 1:return "campfire";case 2:return "neow";case 3:return "boss";case 4:return "hp-loss";case 5:return "shop";default:return "cards";}}
     /** Selected runs whose Ledger record has at least one known-automation decision; native-only runs stay unknown. */
     boolean solverUsed(){for(Run r:screen.selection.runs)if(r.automation.known()&&Boolean.TRUE.equals(r.automation.value))return true;return false;}
+    String chartMark(){return (screen.index.ai?" · AI":"")+solverMark();}
     String solverMark(){return solverUsed()?tr(" · 含求解器"," · Solver used"):"";}
     /** Filter "all" still says which ascensions the selection actually contains, so an A20-only sample is not hidden. */
     String ascensionLabel(Stats.Filter f){
         if(f.ascension>=0)return "A"+f.ascension;
+        if(screen.trace!=null&&screen.runCount()>0)return tr("全部（实际 A20）","all (actual A20)");
         Integer min=null,max=null;
         for(Run r:screen.selection.runs){Integer a=r.ascension.or(null);if(a==null)continue;if(min==null||a<min)min=a;if(max==null||a>max)max=a;}
         if(min==null)return tr("全部","all");
@@ -406,7 +408,7 @@ final class PickRateChart {
             +tr(" · 结果："," · Results: ")+new String[]{tr("全部","all"),tr("仅胜","wins"),tr("仅败","losses")}[screen.selected[8]]
             +tr(" · 口径："," · Wins: ")+(f.heart?tr("杀心","Heart"):tr("通过第三幕","act 3"))
             +(f.includeAbandon?tr(" · 包含放弃"," · Abandoned included"):tr(" · 不含放弃"," · Abandoned excluded")));
-        text.add(tr("选中 ","Selected ")+screen.quantity(screen.selection.runs.size())+tr(" 局 · 胜率 "," runs · Win rate ")+winRate()+tr(" · 最少出现 "," · Min offers ")+f.minSamples+tr(" 次","")
+        text.add(tr("选中 ","Selected ")+screen.quantity(screen.runCount())+tr(" 局 · 胜率 "," runs · Win rate ")+winRate()+tr(" · 最少出现 "," · Min offers ")+f.minSamples+tr(" 次","")
             +(!overview&&kind==0?(f.excludeColorless?tr(" · 排除含无色牌的选牌屏"," · No colorless offers"):tr(" · 含无色牌"," · Colorless included")):""));
         return text;
     }
@@ -543,8 +545,8 @@ final class PickRateChart {
                 text(batch,tr("比例区间采用 Wilson 法。均值区间为均值 ± 1.96 标准误。缺失数据不作零处理。","Wilson intervals for rates. Means use ± 1.96 SE. Missing fields are excluded."),44,y-17,1512,19,HistoryScreen.MUTED);
             });
             JsonObject data=new JsonObject();Gson gson=new GsonBuilder().setPrettyPrinting().create();
-            data.addProperty("kind","overview");data.addProperty("metrics_version",Metrics.VERSION);data.addProperty("csv_version",Csv.VERSION);
-            data.addProperty("run_count",screen.selection.runs.size());data.addProperty("ai_reference",ai);data.addProperty("note",note);
+            data.addProperty("kind","overview");data.addProperty("metrics_version",Metrics.VERSION);if(screen.index.ai)data.addProperty("trace_version",TraceReport.VERSION);data.addProperty("csv_version",Csv.VERSION);
+            data.addProperty("run_count",screen.runCount());data.addProperty("ai_reference",ai);data.addProperty("note",note);
             data.add("captions",gson.toJsonTree(captions));data.add("filters",gson.toJsonTree(screen.filter));data.add("excluded",gson.toJsonTree(screen.selection.excluded));
             data.add("metrics",values);
             Files.write(csv,("\uFEFF"+Csv.body(tables)).getBytes(StandardCharsets.UTF_8));
@@ -580,9 +582,9 @@ final class PickRateChart {
                     if(!table.empty()){tables.add(table);keptActs.add(a);}observedSections.addAll(observed);standardSections.addAll(standard);winSections.addAll(win);
                 }
             }
-            JsonObject data=new JsonObject();data.addProperty("metrics_version",Metrics.VERSION);data.addProperty("tier_version",PickTiers.VERSION);data.addProperty("standardized_version",Standardized.VERSION);data.addProperty("csv_version",Csv.VERSION);
+            JsonObject data=new JsonObject();data.addProperty("metrics_version",Metrics.VERSION);if(screen.index.ai)data.addProperty("trace_version",TraceReport.VERSION);data.addProperty("tier_version",PickTiers.VERSION);data.addProperty("standardized_version",Standardized.VERSION);data.addProperty("csv_version",Csv.VERSION);
             if(kind!=0&&kind<4)data.addProperty("section_tier_version",PickTiers.SECTION_VERSION);
-            data.addProperty("kind",kindName(kind));data.addProperty("act",act);data.addProperty("all_acts",act<=0);data.add("acts",new Gson().toJsonTree(keptActs));data.addProperty("run_count",screen.selection.runs.size());
+            data.addProperty("kind",kindName(kind));data.addProperty("act",act);data.addProperty("all_acts",act<=0);data.add("acts",new Gson().toJsonTree(keptActs));data.addProperty("run_count",screen.runCount());
             List<String> views=new ArrayList<>();if(kind==0){if(!observedEntries.isEmpty())views.add("observed");if(!standardEntries.isEmpty())views.add("standardized");}
             else{if(!observedSections.isEmpty())views.add("observed");if(!standardSections.isEmpty())views.add("standardized");if(!winSections.isEmpty())views.add("win");}
             data.add("views",new Gson().toJsonTree(views));data.add("captions",new Gson().toJsonTree(captions(mode)));data.add("observed_captions",new Gson().toJsonTree(captions(0)));if(kind<4)data.add("standardized_captions",new Gson().toJsonTree(captions(1)));
@@ -615,7 +617,7 @@ final class PickRateChart {
         final List<List<PickTiers.Entry>> rows=group(source);final List<String> head=captions(view);final int width=1600,height=(int)(90+head.size()*44+rows.size()*CARD_ROW+55);final int content=90+head.size()*44;final int mode=view;final List<PickTiers.Entry> all=source;
         Path file=directory.resolve("act-"+a+(view==1?"-standardized":"")+".png");written.add(file);
         writeTiled(sb,width,height,file,projection,transform,new Scene(){public void draw(SpriteBatch batch){
-            text(batch,tr("尖塔账本 · ","Spire Ledger · ")+(mode==1?tr("标准率梯度图","Standardized rates"):tr("抓率梯度图","Pick rates"))+tr(" · 第 "," · Act ")+a+tr(" 幕","")+solverMark(),35,height-25,width-70,33,Settings.GOLD_COLOR);
+            text(batch,tr("尖塔账本 · ","Spire Ledger · ")+(mode==1?tr("标准率梯度图","Standardized rates"):tr("抓率梯度图","Pick rates"))+tr(" · 第 "," · Act ")+a+tr(" 幕","")+chartMark(),35,height-25,width-70,33,Settings.GOLD_COLOR);
             for(int i=0;i<head.size();i++)text(batch,head.get(i),35,height-80-i*44,width-70,22,Settings.CREAM_COLOR);
             for(int i=0;i<rows.size();i++)drawRow(batch,rows.get(i),35,(float)(height-content-i*CARD_ROW),width-70,CARD_ROW,mode,all);
         }});
@@ -628,7 +630,7 @@ final class PickRateChart {
         final String name=(kind==5?kindNameCn():kind==4?tr("实际战损","Actual HP loss"):kind==1?(view==1?tr("火堆标准化倍","Campfire preference"):tr("火堆行动","Campfire actions")):kind==2?(view==1?tr("涅奥标准率","Neow standardized"):view==2?tr("涅奥胜率","Neow win rate"):tr("涅奥选项","Neow options")):(view==1?tr("Boss 遗物标准率","Boss relic standardized"):view==2?tr("Boss 遗物胜率","Boss relic win rate"):tr("Boss 遗物","Boss relics")))+(a>0?tr(" · 第 "," · Act ")+a+tr(" 幕",""):"");
         Path file=directory.resolve(kindName(kind)+(a>0?"-act"+a:"")+(suffix.isEmpty()?"":"-"+suffix)+".png");written.add(file);
         writeTiled(sb,width,total,file,projection,transform,new Scene(){public void draw(SpriteBatch batch){
-            text(batch,tr("尖塔账本 · ","Spire Ledger · ")+name+solverMark(),35,total-25,width-70,33,Settings.GOLD_COLOR);
+            text(batch,tr("尖塔账本 · ","Spire Ledger · ")+name+chartMark(),35,total-25,width-70,33,Settings.GOLD_COLOR);
             for(int i=0;i<head.size();i++)text(batch,head.get(i),35,total-80-i*44,width-70,22,Settings.CREAM_COLOR);
             float y=total-contentTop;
             for(Section section:sections){drawHeader(batch,section.title,section.note,35,y,width-70,1);y-=HEADER_ROW;

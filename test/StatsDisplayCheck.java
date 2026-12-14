@@ -87,7 +87,21 @@ public final class StatsDisplayCheck {
   String[] model=Csv.body(Arrays.asList(new Csv.Table("模型").addModel("1","标准率","S","Bash",42.5,"%",rate("pick:1:Bash",1,4,4,"ok")).addModel("1","标准率","","Small",9.0,"%",rate("pick:1:Small",1,5,1,"below_min_sample")))).split("\r\n");
   String[] fitted=model[1].split(",",-1),thin=model[2].split(",",-1);
   check(fitted[5].equals("42.5")&&fitted[7].isEmpty()&&fitted[8].isEmpty()&&fitted[11].isEmpty()&&fitted[9].equals("4")&&thin[5].isEmpty()&&thin[10].equals("样本不足"),"model rows write the fitted value without counts or interval and stay blank under the minimum: "+Arrays.toString(model));
-  Path root=Files.createTempDirectory("sl-native-charset");Path dir=Files.createDirectory(root.resolve("1_IRONCLAD"));
+  Path root=Files.createTempDirectory("sl-native-charset");
+  Path cache=root.resolve(TraceCache.NAME);
+  StringBuilder data=new StringBuilder("{slices:{");
+  for(String basis:Arrays.asList("heart-","act3-"))for(String result:Arrays.asList("all","win","loss")){
+   int count=result.equals("all")?100000:result.equals("win")?94000:6000;
+   if(data.length()>9)data.append(',');
+   data.append(basis).append(result).append(":{metrics:{runs:{numerator:").append(count).append("},deck_size:{denominator:").append(count).append("}},redScreens:{},cards:{},redCards:{},boss:{},neow:{}}");
+  }
+  TraceReport report=new Gson().fromJson(data.append("}}").toString(),TraceReport.class);
+  check(TraceCache.write(cache,"key",report)&&TraceCache.read(cache,"key")!=null,"verified AI report round trip");
+  check(TraceCache.read(cache,"changed")==null,"cache input changed");
+  byte[] bytes=Files.readAllBytes(cache);bytes[bytes.length-1]^=1;Files.write(cache,bytes);
+  check(TraceCache.read(cache,"key")==null,"same length corruption invalidates cache");
+  Files.delete(cache);
+  Path dir=Files.createDirectory(root.resolve("1_IRONCLAD"));
   String gbk="{\"character_chosen\":\"IRONCLAD\",\"play_id\":\"gbk-run\",\"timestamp\":1.0,\"floor_reached\":2,\"victory\":false,\"killed_by\":\"Jaw Worm\",\"score_breakdown\":[\"爬塔的楼层 (2): 10\"]}";
   Files.write(dir.resolve("1.run"),gbk.getBytes(Charset.forName("GBK")));
   String bom="\uFEFF{\"character_chosen\":\"IRONCLAD\",\"play_id\":\"bom-run\",\"timestamp\":2.0,\"floor_reached\":2,\"victory\":false,\"killed_by\":\"Jaw Worm\"}";

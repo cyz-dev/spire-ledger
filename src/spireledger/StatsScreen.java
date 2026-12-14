@@ -18,21 +18,16 @@ final class StatsScreen implements DropdownMenuListener {
  boolean personal,hasArchive;
  Stats.Index cachedIndex;
  String cachedKey;
- volatile Summary ready,readyRed;
- static final class Summary {
-  final Stats.Selection selection;
-  final Map<String,Metric> metrics;
-  final Map<Integer,Standardized.Act> cards,boss;
-  final Standardized.Act neow;
-  Summary(Stats.Index index,Stats.Filter f){this(index,f,null);}
-  Summary(Stats.Index index,Stats.Filter f,Summary sameRuns){
-   selection=Stats.select(index,f,System.currentTimeMillis());
-   metrics=Metrics.compute(selection,f);
-   cards=Standardized.compute(selection.runs);
-   neow=sameRuns==null?Standardized.computeNeow(selection.runs):sameRuns.neow;
-   boss=sameRuns==null?Standardized.computeBoss(selection.runs):sameRuns.boss;
+ TraceReport trace;boolean cacheHit,loadingTrace;
+ java.util.concurrent.atomic.AtomicInteger progress;
+ static final class Loaded {
+  final Stats.Index index;final TraceReport trace;final boolean hit;
+  Loaded(Stats.Index index){this.index=index;trace=null;hit=false;}
+  Loaded(TraceReport trace,boolean hit){
+   index=new Stats.Index();index.ai=true;index.nativeFiles=100000;this.trace=trace;this.hit=hit;
   }
  }
+ int runCount(){return trace==null?selection.runs.size():(int)metrics.get("runs").numerator;}
  boolean colorControl(){return theme==1&&categoryIndex==0||theme==3&&chart.kind==0;}
  void summarize(){
   String key=Arrays.toString(selected)+"/"+filter.from+"/"+filter.to+"/"+filter.slot+"/"+filter.excludeColorless;
@@ -43,14 +38,17 @@ final class StatsScreen implements DropdownMenuListener {
     if(c.color==com.megacrit.cardcrawl.cards.AbstractCard.CardColor.COLORLESS)excluded.add(c.cardID);
    filter.colorless=excluded;
   }
-  Summary cached=filter.excludeColorless?readyRed:ready;
-  Summary result=index.ai&&cached!=null&&Arrays.equals(selected,new int[selected.length])
-   &&filter.from==0&&filter.to==0?cached:new Summary(index,filter);
-  selection=result.selection;metrics=result.metrics;standard=result.cards;neowStandard=result.neow;bossStandard=result.boss;
+  TraceReport.View view=trace==null?null:trace.view(filter);
+  if(view!=null){
+   selection=new Stats.Selection();metrics=view.metrics;standard=view.cards;neowStandard=view.neow;bossStandard=view.boss;
+  }else{
+   selection=Stats.select(index,filter,System.currentTimeMillis());metrics=Metrics.compute(selection,filter);
+   standard=Standardized.compute(selection.runs);neowStandard=Standardized.computeNeow(selection.runs);bossStandard=Standardized.computeBoss(selection.runs);
+  }
   reported();cachedIndex=index;cachedKey=key;
  }
  final PickRateChart chart=new PickRateChart(this);Map<String,Metric> metrics=new LinkedHashMap<>();Map<Integer,Standardized.Act> standard=new TreeMap<>();Map<Integer,Map<String,Double>> reportShares=new TreeMap<>();Standardized.Act neowStandard;Map<Integer,Standardized.Act> bossStandard=new TreeMap<>();Map<String,Double> neowShares=new LinkedHashMap<>();Map<Integer,Map<String,Double>> bossShares=new TreeMap<>();DropdownMenu chartKind,chartAct,chartBossAct,rateMenu,choiceRateMenu,chartCampfireRate,campfireMenu,eventRateMenu;int rateMode,choiceMode,campfireMode,eventMode;final Hitbox exportButton=new Hitbox(220*Settings.scale,36*Settings.scale);
- final HistoryScreen host;Stats.Index index=new Stats.Index();Stats.Selection selection=new Stats.Selection();Future<Stats.Index> task;boolean requested,advanced;int theme,offset;
+ final HistoryScreen host;Stats.Index index=new Stats.Index();Stats.Selection selection=new Stats.Selection();Future<Loaded> task;boolean requested,advanced;int theme,offset;
  final Hitbox[] themes=new Hitbox[4];final Hitbox advancedButton=new Hitbox(180*Settings.scale,36*Settings.scale);
  /** actFilter narrows every page whose rows are grouped by act; hpSplit is the actual-HP-loss view (all, healed, not healed). */
  DropdownMenu actMenu,bossActMenu,hpSplitMenu;int actFilter,hpSplit;
@@ -79,14 +77,32 @@ final class StatsScreen implements DropdownMenuListener {
   final Set<String> colors=new HashSet<>();
   if(ai)for(com.megacrit.cardcrawl.cards.AbstractCard card:CardLibrary.cards.values())
    if(card.color==com.megacrit.cardcrawl.cards.AbstractCard.CardColor.COLORLESS)colors.add(card.cardID);
+  loadingTrace=ai;cacheHit=false;
+  final java.util.concurrent.atomic.AtomicInteger current=new java.util.concurrent.atomic.AtomicInteger(-1);progress=current;
   task=host.io.submit(()->{
-   if(!ai)return StatsIndex.scan(Paths.get("runs"),host.index,live);
-   Stats.Index idx=TraceArchive.read(TraceArchive.FILE);
-   Stats.Filter defaults=new Stats.Filter();defaults.slot=slot;
-   ready=new Summary(idx,defaults);
-   defaults.excludeColorless=true;defaults.colorless=colors;readyRed=new Summary(idx,defaults,ready);
-   return idx;
+   if(!ai)return new Loaded(StatsIndex.scan(Paths.get("runs"),host.index,live));
+   Path file=StateMod.ROOT.getParent().resolve("cache").resolve(TraceCache.NAME);
+   String key=TraceArchive.fingerprint(TraceArchive.FILE,colors);
+   TraceReport cached=TraceCache.read(file,key);
+   if(cached!=null)return new Loaded(cached,true);
+   try{
+    TraceReport report=TraceReport.compute(TraceArchive.FILE,colors,current::set);
+    if(!key.equals(TraceArchive.fingerprint(TraceArchive.FILE,colors)))throw new java.io.IOException("Trace changed while loading");
+    TraceCache.write(file,key,report);
+    return new Loaded(report,false);
+   }catch(TraceReport.Incompatible custom){return new Loaded(TraceArchive.read(TraceArchive.FILE));}
   });status=tr("正在读取本地战绩…","Reading local run history…");}
+ void resetData(){
+  if(task!=null)task.cancel(true);
+  task=null;requested=false;trace=null;cacheHit=false;loadingTrace=false;status="";
+  overviewPath=null;overviewRequested=false;chart.exportRequested=false;chart.lastExport=null;
+  offset=0;index=new Stats.Index();rebuild();
+ }
+ String loadingStatus(int n){
+  if(n<0)return tr("正在校验 AI 数据和缓存…","Checking AI sample and cache…");
+  if(n>=100000)return tr("正在计算标准率 · ","Fitting standardized rates · ")+(n-100000)+" / 6";
+  return tr("正在汇总 AI 对局 · ","Summarizing AI runs · ")+n+" / 100000";
+ }
  long month(int index,boolean end){return month(months,index,end);}
  static long month(List<String> months,int index,boolean end){if(index<=0||index>months.size())return 0;String[] parts=months.get(index-1).split("-");Calendar c=Calendar.getInstance();c.clear();c.set(Integer.parseInt(parts[0]),Integer.parseInt(parts[1])-1,1);if(end)c.add(Calendar.MONTH,1);return c.getTimeInMillis();}
  static void dateRange(Stats.Filter filter,int mode,List<String> months,int from,int to){filter.days=0;filter.from=mode==1?month(months,from,false):0;filter.to=mode==1?month(months,to,true):0;}
@@ -184,15 +200,17 @@ final class StatsScreen implements DropdownMenuListener {
  String reasonName(String r){switch(r){case "abandon":return tr("放弃","abandoned");case "incomplete":return tr("未完成","incomplete");case "mode":return tr("每日/自定义/无尽","daily/custom/endless");case "conflict":return tr("冲突","conflicts");case "practice":return tr("练习","practice");case "fixture":return tr("夹具","fixtures");case "current":return tr("进行中","in progress");case "result_unknown":return tr("胜负未知","result unknown");case "slot":return tr("存档位","save slot");default:return r;}}
  void rebuild(){overviewMessage="";filter.character=host.characters[selected[0]];filter.ascension=selected[1]-1;dateRange(filter,selected[2],months,fromIndex,toIndex);filter.heart=selected[3]==0;filter.includeAbandon=selected[4]==1;filter.minSamples=new int[]{1,5,10,20}[selected[5]];
   filter.source=new String[]{"all",Fact.NATIVE,Fact.LEDGER}[selected[6]];filter.slOnly=selected[7]==1;filter.result=new String[]{"all","win","loss"}[selected[8]];filter.slot=com.megacrit.cardcrawl.core.CardCrawlGame.saveSlot;
-  summarize();chart.mode=chartMode(chart.kind);chart.rebuild(metrics);List<Run> runs=selection.runs;display.clear();metricRows.clear();
-  display.add((index.ai?"AI · Greedy5M · ":tr("合并对局 · 当前 ","Merged runs · Selected "))+runs.size()+tr(" 局 · 胜利口径："," runs · Wins: ")+(filter.heart?tr("杀心","Heart"):tr("通过第三幕","act 3 cleared"))+tr(" · 结果："," · Result: ")+new String[]{tr("全部","all"),tr("仅胜","wins"),tr("仅败","losses")}[selected[8]]);
+  summarize();chart.mode=chartMode(chart.kind);chart.rebuild(metrics);int runs=runCount();display.clear();metricRows.clear();
+  display.add((index.ai?"AI · Greedy5M · ":tr("合并对局 · 当前 ","Merged runs · Selected "))+runs+tr(" 局 · 胜利口径："," runs · Wins: ")+(filter.heart?tr("杀心","Heart"):tr("通过第三幕","act 3 cleared"))+tr(" · 结果："," · Result: ")+new String[]{tr("全部","all"),tr("仅胜","wins"),tr("仅败","losses")}[selected[8]]);
   if(index.ai&&theme==0&&categoryIndex!=0)display.add(tr("AI 模拟 · 牌数取最后决策，连胜与战损不可用","AI trace: last-decision deck size; streaks and damage unsupported"));
-  if(advanced)display.add(tr("当前存档位 ","Current save slot ")+filter.slot+tr(" · 已读取：原版 "," · Read: native ")+index.nativeFiles+tr(" 个文件，构筑记录 "," files, Ledger records ")+index.ledgerRecords+tr(" 局 · 读取错误 "," runs · Read errors ")+index.errors.size());
+  if(advanced&&trace!=null)display.add(cacheHit?tr("AI 汇总 · 已校验缓存","AI summary · verified cache"):tr("AI 汇总 · 本次计算","AI summary · computed this session"));
+  if(advanced&&index.ai)display.add(tr("存档 2 · 10 个分片 · ","Slot 2 · 10 chunks · ")+index.nativeFiles+tr(" 局 AI 模拟"," simulated runs"));
+  if(advanced&&!index.ai)display.add(tr("当前存档位 ","Current save slot ")+filter.slot+tr(" · 已读取：原版 "," · Read: native ")+index.nativeFiles+tr(" 个文件，构筑记录 "," files, Ledger records ")+index.ledgerRecords+tr(" 局 · 读取错误 "," runs · Read errors ")+index.errors.size());
   if(requested&&status.isEmpty()&&index.nativeFiles==0&&!Files.isDirectory(Paths.get("runs")))display.add(tr("未找到原版历史目录。","Native run history directory was not found."));
   if(advanced&&!selection.excluded.isEmpty()){StringBuilder b=new StringBuilder(tr("已排除：","Excluded: "));for(Map.Entry<String,Integer> e:selection.excluded.entrySet())b.append(reasonName(e.getKey())).append(' ').append(e.getValue()).append("  ");display.add(b.toString().trim());}
   if(filter.from>0&&filter.to>0&&filter.from>=filter.to){display.add(tr("起始月份晚于结束月份，请调整筛选。","Start month follows end month; adjust the filter."));layout();return;}
   if(theme==3){layout();return;}
-  if(runs.isEmpty()){display.add(tr("暂无数据。","No data."));layout();return;}
+  if(runs==0){display.add(tr("暂无数据。","No data."));layout();return;}
   if(theme==0&&categoryIndex==0){for(String k:Arrays.asList("outcome:victory","outcome:death","outcome:abandon","outcome:unknown","win"))line(metrics.get(k));if(!index.ai)for(String k:Arrays.asList("streak_current","streak_best"))line(metrics.get(k));for(String k:Arrays.asList("deck_size","purge_shop","purge_event","purge_total","score"))line(metrics.get(k));display.add(tr("删牌按 TinyCat 的五类来源计张数，包括商店、事件、火堆、涅奥与空鸟笼。导出总览可查看明细。","TinyCat removal sources include shops, events, rest sites, Neow and Empty Cage. Export for details."));if(index.ai)display.add(tr("AI 牌数取末次决策。未胜含模拟中止，未记录得分和连胜。","AI deck at last decision. Non-wins include interrupted simulations. No score or streak."));else display.add(tr("胜负未知不算失败；放弃不会归为死于最后遭遇。","Unknown results are excluded; abandonment is not an encounter death."));}
   else if(theme==0&&categoryIndex==3){line(metrics.get("deck_size"));
    for(String band:Metrics.DECK_BANDS)line(metrics.get("deck_band:"+band));
@@ -337,28 +355,32 @@ String quantity(double n){return n==(long)n?String.valueOf((long)n):String.forma
  void dismissMenus(){for(DropdownMenu d:filters)d.isOpen=false;for(DropdownMenu d:Arrays.asList(category,fromMonth,toMonth,chartKind,chartAct,chartBossAct,rateMenu,choiceRateMenu,chartCampfireRate,campfireMenu,eventRateMenu,actMenu,bossActMenu,hpSplitMenu))if(d!=null)d.isOpen=false;}
  boolean openDropdown(){for(DropdownMenu d:visibleMenus())if(d.isOpen)return true;return false;}
  List<DropdownMenu> visibleMenus(){List<DropdownMenu> out=new ArrayList<>();for(int i:new int[]{0,1,2})out.add(filters[i]);if(theme==3){out.add(chartKind);if(chart.kind!=2)out.add(chart.kind==3?chartBossAct:chartAct);if(chart.kind<4)out.add(chart.kind==1?chartCampfireRate:chart.kind==0?rateMenu:choiceRateMenu);}else out.add(category);if(theme==1&&rateShown())out.add(categoryIndex==0?rateMenu:choiceRateMenu);if(campfireShown())out.add(campfireMenu);if(theme==2&&categoryIndex==5)out.add(eventRateMenu);if(actShown())out.add(actControl());if(theme==2&&categoryIndex==6)out.add(hpSplitMenu);if(selected[2]==1){out.add(fromMonth);out.add(toMonth);}if(advanced)for(int i:new int[]{3,4,5,6,7,8})out.add(filters[i]);return out;}
- void update(){load();if(task!=null&&task.isDone()){try{index=task.get();Set<String> availableMonths=new TreeSet<>(Comparator.reverseOrder());SimpleDateFormat format=new SimpleDateFormat("yyyy-MM",Locale.ROOT);for(Run r:index.runs)if(r.time.or(0L)>0)availableMonths.add(format.format(new Date(r.time.value)));months=new ArrayList<>(availableMonths);setMonths();status="";rebuild();}catch(Exception e){status=tr("战绩读取失败：","Read failed: ")+e.getClass().getSimpleName();}task=null;}
+ void update(){load();
+  if(task!=null&&loadingTrace)status=loadingStatus(progress.get());
+  if(task!=null&&task.isDone()){try{
+   Loaded loaded=task.get();index=loaded.index;trace=loaded.trace;cacheHit=loaded.hit;
+   Set<String> availableMonths=new TreeSet<>(Comparator.reverseOrder());SimpleDateFormat format=new SimpleDateFormat("yyyy-MM",Locale.ROOT);for(Run r:index.runs)if(r.time.or(0L)>0)availableMonths.add(format.format(new Date(r.time.value)));months=new ArrayList<>(availableMonths);setMonths();status="";rebuild();}catch(Exception e){status=tr("战绩读取失败：","Read failed: ")+e.getClass().getSimpleName();}task=null;}
   host.cancel.update();if(host.cancel.hb.clicked||InputHelper.pressedEscape){host.cancel.hb.clicked=false;chart.dispose();host.close();return;}
   for(DropdownMenu d:visibleMenus())d.update();if(openDropdown())return;
-  List<Hitbox> controls=new ArrayList<>(Arrays.asList(host.latestTab,host.historyTab,host.home));controls.addAll(Arrays.asList(themes));for(DropdownMenu d:visibleMenus())controls.add(d.getHitbox());controls.addAll(Arrays.asList(clearButton,refreshButton,advancedButton,host.prev,host.next,host.cancel.hb));if(theme==0||theme==3)controls.add(exportButton);if(theme==0&&overviewPath!=null)controls.add(overviewFolder);if(colorControl())controls.add(colorBox);
+  List<Hitbox> controls=new ArrayList<>(Arrays.asList(host.latestTab,host.historyTab,host.home));controls.addAll(Arrays.asList(themes));for(DropdownMenu d:visibleMenus())controls.add(d.getHitbox());controls.addAll(Arrays.asList(clearButton,refreshButton,advancedButton,host.prev,host.next,host.cancel.hb));if(task==null&&(theme==0||theme==3))controls.add(exportButton);if(task==null&&theme==0&&overviewPath!=null)controls.add(overviewFolder);if(colorControl())controls.add(colorBox);
   if(hasArchive&&theme==0)controls.add(aiBox);
   host.controller(controls);
   if(colorControl()&&host.click(colorBox)){filter.excludeColorless=!filter.excludeColorless;offset=0;rebuild();return;}
-  if(hasArchive&&theme==0&&task==null&&host.click(aiBox)){
-   personal=!personal;requested=false;ready=null;readyRed=null;offset=0;index=new Stats.Index();rebuild();load();return;
+  if(hasArchive&&theme==0&&host.click(aiBox)){
+   personal=!personal;resetData();load();return;
   }
   for(int i=0;i<themes.length;i++)if(host.click(themes[i])){theme=i;if(theme==3){rateMenu.setSelectedIndex(rateMode);choiceRateMenu.setSelectedIndex(choiceMode);chartCampfireRate.setSelectedIndex(rateMode);eventRateMenu.setSelectedIndex(eventMode);campfireMenu.setSelectedIndex(campfireMode);}resetCategory();rebuild();}
   if(host.click(advancedButton)){advanced=!advanced;dismissMenus();offset=0;rebuild();}
   if(host.click(clearButton)){filter.excludeColorless=false;Arrays.fill(selected,0);for(DropdownMenu d:filters)d.setSelectedIndex(0);categoryIndex=0;category.setSelectedIndex(0);fromIndex=toIndex=0;fromMonth.setSelectedIndex(0);toMonth.setSelectedIndex(0);resetAct();offset=0;rebuild();}
-  if(host.click(refreshButton)){if(theme==3&&chart.lastExport!=null){try{java.awt.Desktop.getDesktop().open(chart.lastExport.toFile());}catch(Exception e){chart.message=tr("无法打开文件夹：","Cannot open folder: ")+chart.lastExport;}}else{requested=false;ready=null;readyRed=null;index=new Stats.Index();rebuild();host.refresh();}}
-  if(theme==0&&overviewPath!=null&&host.click(overviewFolder)){
+  if(host.click(refreshButton)){if(theme==3&&chart.lastExport!=null){try{java.awt.Desktop.getDesktop().open(chart.lastExport.toFile());}catch(Exception e){chart.message=tr("无法打开文件夹：","Cannot open folder: ")+chart.lastExport;}}else{resetData();host.refresh();}}
+  if(task==null&&theme==0&&overviewPath!=null&&host.click(overviewFolder)){
    try{java.awt.Desktop.getDesktop().open(overviewPath.toFile());}catch(Exception e){overviewMessage=tr("无法打开文件夹","Cannot open folder");}
   }
-  if(theme==0&&host.click(exportButton)){
-   if(task!=null||selection==null||selection.runs.isEmpty())overviewMessage=tr("当前没有可导出的记录","No records to export");
+  if(task==null&&theme==0&&host.click(exportButton)){
+   if(runCount()==0)overviewMessage=tr("当前没有可导出的记录","No records to export");
    else overviewRequested=true;
   }
-  if(theme==3&&host.click(exportButton)){if(!chart.exportable())chart.message=tr("当前筛选没有可导出的记录。","No records to export in this selection.");else chart.exportRequested=true;}
+  if(task==null&&theme==3&&host.click(exportButton)){if(!chart.exportable())chart.message=tr("当前筛选没有可导出的记录。","No records to export in this selection.");else chart.exportRequested=true;}
   int move=InputHelper.scrolledDown?1:InputHelper.scrolledUp?-1:0;if(host.click(host.prev))move-=3;if(host.click(host.next))move+=3;
   if(theme==3)chart.scroll(move);else offset=Math.max(0,Math.min(Math.max(0,displayRows.size()-visible()),offset+move*3));
  }
@@ -378,8 +400,18 @@ String quantity(double n){return n==(long)n?String.valueOf((long)n):String.forma
  void render(SpriteBatch sb){sb.setColor(new Color(.045f,.06f,.085f,1));sb.draw(ImageMaster.WHITE_SQUARE_IMG,0,0,Settings.WIDTH,Settings.HEIGHT);sb.setColor(Color.WHITE);host.styledText(sb,tr("尖塔账本","Spire Ledger"),Settings.WIDTH*.06f,Settings.HEIGHT*.95f,HistoryScreen.Tone.HEADER);
   String[] labels={tr("总览","Overview"),tr("卡牌与构筑","Cards and build"),tr("战斗与资源","Combat and resources"),tr("导出","Export")};for(int i=0;i<4;i++)host.tab(sb,themes[i],labels[i],theme==i);float sc=Settings.scale;
   clearButton.move(Settings.WIDTH*.90f,row(0));advancedButton.move(Settings.WIDTH*.82f,row(1));refreshButton.move(Settings.WIDTH*(theme==0?.89f:.86f),Settings.HEIGHT*.13f);exportButton.move(Settings.WIDTH*(theme==0?.635f:.655f),Settings.HEIGHT*.13f);
-  if(!status.isEmpty())host.text(sb,status,Settings.WIDTH*.06f,bodyTop()+30*sc,Settings.GOLD_COLOR);
-  if(theme==3)chart.render(sb);else{float y=bodyTop(),x=Settings.WIDTH*.06f,cellW=host.cellWidth(),gap=Settings.WIDTH*.025f;for(int i=0;i<visible()&&offset+i<displayRows.size();i++){Line line=displayRows.get(offset+i);float top=y-i*host.rowHeight();if(!line.two){host.styledText(sb,line.text,x,top,offset+i==0?HistoryScreen.Tone.CHANGED:line.tone);continue;}cell(sb,line.lLabel,line.lValue,offset+i==0?HistoryScreen.Tone.CHANGED:line.lTone,line.lValueTone,x,top,cellW);cell(sb,line.rLabel,line.rValue,line.rTone,line.rValueTone,x+cellW+gap,top,cellW);}}
+  if(task!=null||!status.isEmpty()){
+   float x=Settings.WIDTH*.06f,y=bodyTop()-host.rowHeight(),w=Settings.WIDTH*.75f;
+   chart.text(sb,status,x,y,w,23*sc,Settings.GOLD_COLOR);
+   if(task!=null&&loadingTrace){
+    int n=progress.get();
+    if(n>=0){
+     chart.box(sb,x,y-50*sc,w,6*sc,Color.valueOf("263848"));
+     chart.box(sb,x,y-50*sc,w*Math.min(n,100000)/100000f,6*sc,Settings.BLUE_TEXT_COLOR);
+    }
+    chart.text(sb,tr("首次汇总会花一些时间。可切回个人记录，已保存的缓存将在下次打开时校验。","Initial aggregation takes time. You can switch to personal runs. Saved summaries are verified on the next load."),x,y-78*sc,w,18*sc,HistoryScreen.MUTED);
+   }
+  }else if(theme==3)chart.render(sb);else{float y=bodyTop(),x=Settings.WIDTH*.06f,cellW=host.cellWidth(),gap=Settings.WIDTH*.025f;for(int i=0;i<visible()&&offset+i<displayRows.size();i++){Line line=displayRows.get(offset+i);float top=y-i*host.rowHeight();if(!line.two){host.styledText(sb,line.text,x,top,offset+i==0?HistoryScreen.Tone.CHANGED:line.tone);continue;}cell(sb,line.lLabel,line.lValue,offset+i==0?HistoryScreen.Tone.CHANGED:line.lTone,line.lValueTone,x,top,cellW);cell(sb,line.rLabel,line.rValue,line.rTone,line.rValueTone,x+cellW+gap,top,cellW);}}
   if(colorControl()){
    colorBox.move(Settings.WIDTH*.82f,row(1)-44*sc);
    host.button(sb,colorBox,(filter.excludeColorless?"[x] ":"[ ] ")+tr("排除无色牌","No colorless"));
@@ -388,7 +420,7 @@ String quantity(double n){return n==(long)n?String.valueOf((long)n):String.forma
    aiBox.move(Settings.WIDTH*.55f,row(1));
    host.button(sb,aiBox,personal?tr("查看 AI 样本","Show AI"):tr("查看个人记录","Show personal"));
   }
-  host.button(sb,clearButton,tr("重置","Reset"));host.button(sb,refreshButton,theme==3&&chart.lastExport!=null?tr("打开文件夹","Open folder"):tr("刷新","Refresh"));host.button(sb,advancedButton,advanced?tr("收起筛选","Fewer filters"):tr("更多筛选","More filters"));host.button(sb,host.prev,tr("上一页","Previous"));host.button(sb,host.next,tr("下一页","Next"));host.cancel.render(sb);if(theme==0)overviewControls(sb);if(theme==3){host.button(sb,exportButton,tr("导出 PNG+CSV","Export PNG+CSV"));}
+  host.button(sb,clearButton,tr("重置","Reset"));host.button(sb,refreshButton,theme==3&&chart.lastExport!=null?tr("打开文件夹","Open folder"):tr("刷新","Refresh"));host.button(sb,advancedButton,advanced?tr("收起筛选","Fewer filters"):tr("更多筛选","More filters"));host.button(sb,host.prev,tr("上一页","Previous"));host.button(sb,host.next,tr("下一页","Next"));host.cancel.render(sb);if(task==null&&theme==0)overviewControls(sb);if(task==null&&theme==3){host.button(sb,exportButton,tr("导出 PNG+CSV","Export PNG+CSV"));}
   List<Object[]> menus=new ArrayList<>();float[] x={.06f,.32f,.58f};for(int i=0;i<3;i++)menus.add(new Object[]{filters[i],Settings.WIDTH*x[i],row(0)});
   if(theme==3){menus.add(new Object[]{chartKind,Settings.WIDTH*.06f,row(1)});if(chart.kind!=2)menus.add(new Object[]{chart.kind==3?chartBossAct:chartAct,Settings.WIDTH*.32f,row(1)});if(chart.kind<4)menus.add(new Object[]{chart.kind==1?chartCampfireRate:chart.kind==0?rateMenu:choiceRateMenu,Settings.WIDTH*.58f,row(1)});}
   else{menus.add(new Object[]{category,Settings.WIDTH*.06f,row(1)});boolean middle=false;

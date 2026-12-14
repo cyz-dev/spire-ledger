@@ -11,7 +11,55 @@ public final class ReferenceCheck {
         return new Run.Screen(1,floor,new LinkedHashSet<>(Arrays.asList(picked,other)),
                 "card",picked,"unknown","native",null);
     }
+    static void summaries()throws Exception{
+        Set<String> colors=Collections.singleton("Discovery");
+        java.util.concurrent.ExecutorService pool=java.util.concurrent.Executors.newFixedThreadPool(2);
+        try{
+            TraceReport.Builder b=new TraceReport.Builder(colors,pool);
+            Stats.Index idx=new Stats.Index();
+            for(int i=0;i<513;i++){
+                Run r=new Run();r.slot=Fact.of(2,"native");r.character=Fact.of("IRONCLAD","native");r.ascension=Fact.of(20,"native");
+                r.sources.add(Fact.NATIVE);r.outcome=Fact.of(i==0?"death":"victory","native");
+                r.heart=Fact.of(i>=2,"native");r.act3=Fact.of(i>=1,"native");
+                r.deckSize=Fact.amount(i==512?40:24,"native");
+                r.combats=Fact.of(Collections.<Run.Combat>emptyList(),"native");
+                r.screens=Fact.of(Arrays.asList(choice(1,"Offering","Discovery"),choice(2,"Anger","Offering")),"native");
+                r.campfires=Fact.of(Collections.singletonList(new Run.Campfire(1,4,"REST","",Collections.<String>emptyList(),2,true,true,false,false,false,false,false,false)),"native");
+                idx.runs.add(r);b.add(r);
+            }
+            TraceReport report=b.finish(n->{});
+            Stats.Filter f=new Stats.Filter();f.slot=2;f.colorless=colors;
+            for(boolean heart:new boolean[]{true,false})for(String result:Arrays.asList("all","win","loss"))for(boolean red:new boolean[]{false,true}){
+                f.result=result;f.heart=heart;f.excludeColorless=red;
+                TraceReport.View view=report.view(f);Stats.Selection selection=Stats.select(idx,f,0);
+                int n=selection.runs.size();
+                require(view.count==n&&view.cards.get(1).screens==n*(red?1:2));
+                require(view.metrics.get("campfire_visits:1").numerator==n);
+                require(view.metrics.get("win").shown()==result.equals("all"));
+                require(view.metrics.get("deck_band:40+").numerator==(result.equals("loss")?0:1));
+                Map<String,Metric> expected=Metrics.compute(selection,f);
+                require(view.metrics.keySet().equals(expected.keySet()));
+                for(String key:expected.keySet()){
+                    Metric x=view.metrics.get(key),y=expected.get(key);
+                    require(x.numerator==y.numerator&&x.denominator==y.denominator&&x.samples==y.samples&&x.status.equals(y.status));
+                }
+            }
+            f.result="loss";f.minSamples=5;require(!report.view(f).metrics.get("pick:1:Anger").shown());
+            f.minSamples=1;require(report.view(f).metrics.get("pick:1:Anger").shown());
+            f.ascension=19;require(report.view(f)==null);f.ascension=20;f.character="IRONCLAD";require(report.view(f).count==1);
+            f.slOnly=true;require(report.view(f)==null);
+            Run changed=idx.runs.get(0);changed.time=Fact.of(1000L,"test");
+            try{b.add(changed);throw new AssertionError();}catch(TraceReport.Incompatible expected){}
+        }finally{pool.shutdownNow();}
+    }
     public static void main(String[] args) throws Exception {
+        summaries();
+        Run fourth=new Run();fourth.outcome=Fact.of("death","native");fourth.ascension=Fact.of(20,"native");fourth.act3=Fact.of(false,"native");
+        fourth.floorReached=Fact.of(52,"native");TraceArchive.completeAct(fourth);require(!Stats.win(fourth,false));
+        fourth.floorReached=Fact.of(53,"native");TraceArchive.completeAct(fourth);require(Stats.win(fourth,false)&&!Stats.win(fourth,true));
+        Standardized.Act duplicates=Standardized.fit(Arrays.asList(new String[]{"A","A","B"},new String[]{"B","A","B"},new String[]{"C"}));
+        require(duplicates.screens==2&&duplicates.cards==2&&duplicates.share.get("A")==50.0&&duplicates.share.get("B")==50.0);
+
         Set<String> cards=new TraceArchive.Offers(new LinkedHashSet<>(Arrays.asList("Bash","Bash","Anger")),new HashMap<String,String>());
         require(cards.size()==2&&cards.contains("Bash")&&!cards.contains("Discovery")&&new ArrayList<>(cards).equals(Arrays.asList("Bash","Anger")));
         {
@@ -55,6 +103,18 @@ public final class ReferenceCheck {
         Path tmp=Files.createTempDirectory(Paths.get(args[0]),"archive-test-");
         try { TraceArchive.read(tmp.resolve("Greedy5M-p00.run"));throw new AssertionError(); }
         catch(IOException expected) { /* incomplete dataset must not become zero AI runs */ }
+        Path first=tmp.resolve("Greedy5M-p00.run");
+        for(int i=0;i<10;i++)Files.write(tmp.resolve("Greedy5M-p0"+i+".run"),new byte[]{(byte)i});
+        Set<String> colors=new LinkedHashSet<>(Arrays.asList("Discovery","Trip"));
+        String key=TraceArchive.fingerprint(first,colors);
+        require(key.equals(TraceArchive.fingerprint(first,new LinkedHashSet<>(Arrays.asList("Trip","Discovery")))));
+        require(!key.equals(TraceArchive.fingerprint(first,Collections.singleton("Discovery"))));
+        Files.write(tmp.resolve("Greedy5M-p09.run"),new byte[]{42});
+        require(!key.equals(TraceArchive.fingerprint(first,colors)));
+        Files.write(first,"{\"play_id\":\"player\"}".getBytes("UTF-8"));
+        require(!Stats.isTraceCarrier(first));
+        Files.write(first,"{\"play_id\":\"AI-1\",\"spire_ledger_ai\":\"abc\"}".getBytes("UTF-8"));
+        require(Stats.isTraceCarrier(first));
         com.google.gson.JsonObject data=new com.google.gson.JsonParser().parse("{floor_reached:55,items_purchased:[Anger,Anger],item_purchase_floors:[3,54],items_purged:[Strike_R],items_purged_floors:[28],campfire_choices:[{floor:53,key:SMITH,data:Anger,ai_options:[SMITH,REST],ai_grid:[Anger,Bash],ai_act:4,ai_pool:2}]}").getAsJsonObject();
         Run trace=Native.read(data,"2_IRONCLAD","test",new HashMap<String,String>());
         idx.runs.clear();idx.runs.add(trace);f.slot=2;

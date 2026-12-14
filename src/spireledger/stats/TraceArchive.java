@@ -65,35 +65,67 @@ public final class TraceArchive {
         Double n=number(data,key);
         if(n!=null&&n>=0&&n<=Integer.MAX_VALUE/5&&n==Math.rint(n))out.put(source,n.intValue());
     }
+    static void completeAct(Run r){
+        // Greedy5M omits most damage_taken entries. Floor 53+ is already in Act 4 on the A20 route.
+        if(r.ascension.or(-1)==20&&r.floorReached.or(0)>52)r.act3=Fact.of(true,"trace_act4");
+    }
     public static Stats.Index read(Path path)throws IOException{
         Stats.Index index=new Stats.Index();index.ai=true;
+        scan(path,r->index.runs.add(r),i->{});
+        index.nativeFiles=index.runs.size();return index;
+    }
+    static Path chunk(Path path,int part)throws IOException{
+        Path file=path.resolveSibling("Greedy5M-p0"+part+".run");
+        if(!Files.isRegularFile(file,LinkOption.NOFOLLOW_LINKS)||Files.size(file)>16777216)throw new IOException("Invalid reference chunk");
+        return file;
+    }
+    /** Digest each complete input in order, with boundaries, plus the sorted colorless dictionary. */
+    public static String fingerprint(Path path,Set<String> colors)throws IOException{
+        try{
+            java.security.MessageDigest digest=java.security.MessageDigest.getInstance("SHA-256");
+            byte[] buffer=new byte[65536];
+            for(int part=0;part<10;part++){
+                Path file=chunk(path,part);
+                digest.update(java.nio.ByteBuffer.allocate(8).putLong(Files.size(file)).array());
+                try(InputStream in=Files.newInputStream(file)){
+                    for(int n;(n=in.read(buffer))>=0;){
+                        if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+                        digest.update(buffer,0,n);
+                    }
+                }
+            }
+            String schema=TraceReport.VERSION+"/"+Metrics.VERSION+"/"+Standardized.VERSION+"/"+new Gson().toJson(new TreeSet<>(colors));
+            return Base64.getEncoder().encodeToString(digest.digest(schema.getBytes(StandardCharsets.UTF_8)));
+        }catch(java.security.NoSuchAlgorithmException impossible){throw new AssertionError(impossible);}
+    }
+    static void scan(Path path,java.util.function.Consumer<Run> accept,java.util.function.IntConsumer progress)throws IOException{
         Set<String> ids=new HashSet<>();
         Map<String,String> names=new HashMap<>();JsonParser parser=new JsonParser();
         for(int part=0;part<10;part++){
-        Path chunk=path.resolveSibling("Greedy5M-p0"+part+".run");
-        if(!Files.isRegularFile(chunk,LinkOption.NOFOLLOW_LINKS)||Files.size(chunk)>16777216)
-            throw new IOException("Invalid reference chunk");
-        String payload=Json.str(Stats.readNative(chunk),"spire_ledger_ai");
-        if(payload.isEmpty())throw new IOException("Empty reference chunk");
-        try(BufferedReader in=new BufferedReader(new InputStreamReader(
-                new GZIPInputStream(new ByteArrayInputStream(Base64.getDecoder().decode(payload)),65536),StandardCharsets.UTF_8))){
-            String line;
-            while((line=in.readLine())!=null){
-                if(line.length()>131072||index.nativeFiles>=100000)throw new IOException("Invalid trace limits");
-                JsonObject data=parser.parse(line).getAsJsonObject();
-                String id=Json.str(data,"play_id");
-                if(!id.startsWith("AI-")||!ids.add(id)||!"IRONCLAD".equals(Json.str(data,"character_chosen")))
-                    throw new IOException("Bad trace identity");
-                Run r=Native.read(data,"2_IRONCLAD",id,names);
-                Integer size=Json.integer(data,"ai_last_deck_size");
-                if(size==null||size<1)throw new IOException("Missing deck size");
-                r.deckSize=Fact.amount(size,"last decision");
-                index.runs.add(r);index.nativeFiles++;
+            Path chunk=chunk(path,part);
+            String payload=Json.str(Stats.readNative(chunk),"spire_ledger_ai");
+            if(payload.isEmpty())throw new IOException("Empty reference chunk");
+            try(BufferedReader in=new BufferedReader(new InputStreamReader(
+                    new GZIPInputStream(new ByteArrayInputStream(Base64.getDecoder().decode(payload)),65536),StandardCharsets.UTF_8))){
+                String line;
+                while((line=in.readLine())!=null){
+                    if((ids.size()&255)==0){if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();progress.accept(ids.size());}
+                    if(line.length()>131072||ids.size()>=100000)throw new IOException("Invalid trace limits");
+                    JsonObject data=parser.parse(line).getAsJsonObject();
+                    String id=Json.str(data,"play_id");
+                    if(!id.startsWith("AI-")||!ids.add(id)||!"IRONCLAD".equals(Json.str(data,"character_chosen")))
+                        throw new IOException("Bad trace identity");
+                    Run r=Native.read(data,"2_IRONCLAD",id,names);
+                    Integer size=Json.integer(data,"ai_last_deck_size");
+                    if(size==null||size<1)throw new IOException("Missing deck size");
+                    completeAct(r);
+                    r.deckSize=Fact.amount(size,"last decision");
+                    accept.accept(r);
+                }
             }
-        }
-        if(ids.size()!=(part+1)*10000)throw new IOException("Invalid part size");
+            if(ids.size()!=(part+1)*10000)throw new IOException("Invalid part size");
         }
         if(ids.size()!=100000)throw new IOException("Incomplete reference set");
-        return index;
+        progress.accept(ids.size());
     }
 }

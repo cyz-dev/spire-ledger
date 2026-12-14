@@ -62,8 +62,25 @@ public final class Stats {
     public static Index scan(Path nativeRoot,Collection<Ledger> ledgers,List<String> ledgerErrors)throws IOException{
         Index index=new Index(); Map<String,TreeMap<String,Run>> copies=new TreeMap<>();List<String> errors=new ArrayList<>(ledgerErrors);
         if(Files.isDirectory(nativeRoot)&&!Files.isSymbolicLink(nativeRoot))try(DirectoryStream<Path> dirs=Files.newDirectoryStream(nativeRoot)){for(Path dir:dirs)if(Files.isDirectory(dir)&&!Files.isSymbolicLink(dir))try(DirectoryStream<Path> files=Files.newDirectoryStream(dir,"*.run")){
-            for(Path file:files)try{JsonObject data=readNative(file);if(data.has("spire_ledger_ai")&&file.getFileName().toString().matches("Greedy5M-p0[0-9][.]run"))continue;if(Json.str(data,"character_chosen").isEmpty())throw new IOException("Unrecognized native history format");consume(index,copies,new NativeFile(data,dir.getFileName().toString(),file.getFileName().toString()));}catch(Exception e){errors.add(file.getFileName()+": "+e.getClass().getSimpleName());}}}
+            for(Path file:files)try{if(isTraceCarrier(file))continue;JsonObject data=readNative(file);if(data.has("spire_ledger_ai")&&file.getFileName().toString().matches("Greedy5M-p0[0-9][.]run"))continue;if(Json.str(data,"character_chosen").isEmpty())throw new IOException("Unrecognized native history format");consume(index,copies,new NativeFile(data,dir.getFileName().toString(),file.getFileName().toString()));}catch(Exception e){errors.add(file.getFileName()+": "+e.getClass().getSimpleName());}}}
         finish(index,copies,ledgers);index.errors.addAll(errors);Collections.sort(index.errors);return index;
+    }
+
+    /** Never materialize an 8 MB Base64 field just to skip the carrier in personal history. */
+    static boolean isTraceCarrier(Path file){
+        String name=file.getFileName().toString();
+        if(!name.startsWith("Greedy5M-p0")||!name.matches("Greedy5M-p0[0-9][.]run"))return false;
+        try{
+            if(Files.isSymbolicLink(file)||Files.size(file)>MAX_BYTES)return false;
+            try(com.google.gson.stream.JsonReader reader=new com.google.gson.stream.JsonReader(Files.newBufferedReader(file,StandardCharsets.UTF_8))){
+                reader.beginObject();
+                while(reader.hasNext()){
+                    if("spire_ledger_ai".equals(reader.nextName()))return true;
+                    reader.skipValue();
+                }
+            }
+        }catch(IOException|RuntimeException ignored){ /* Let the standard reader decode or report it. */ }
+        return false;
     }
 
     /** Daily, endless or custom (is_trial; metrics.md 2 leaves custom detection unverified); null when no source says. */
@@ -75,13 +92,19 @@ public final class Stats {
         List<Run.Screen> original=r.screens.value,keep=null;
         int i=0;
         for(Run.Screen screen:original){
-            if(!Collections.disjoint(screen.offered,ids)){
+            if(containsColorless(screen,ids)){
                 if(keep==null)keep=new ArrayList<>(original.subList(0,i));
             }else if(keep!=null)keep.add(screen);
             i++;
         }
         if(keep==null)return r;
         Run subset=r.copy();subset.screens=Fact.of(keep,"filtered");return subset;
+    }
+
+    // Iterate the small offer, not the entire colorless card library.
+    static boolean containsColorless(Run.Screen screen,Set<String> ids){
+        for(String card:screen.offered)if(ids.contains(card))return true;
+        return false;
     }
 
     static String reason(Run r,Filter f,long now){

@@ -1,7 +1,7 @@
 package spireledger.stats;
 
 /** One metric row with its explicit numerator, denominator, sample unit and coverage (metrics.md 1, 8). */
-public final class Metric {
+public final class Metric implements Cloneable {
     public static final String COUNT="count",RATE="rate",MEAN="mean";
     /** kind: count, rate or mean; unit: run, run_act, combat, choice, choice_set or event; measure: what a mean is in (hp, gold, seconds, cards, potions). */
     public final String key,kind,unit,measure,cover;public final boolean winRate;
@@ -26,5 +26,11 @@ public final class Metric {
     public static double[] wilson(double numerator,double denominator){double n=denominator,z=1.96;
         if(n<=0)return null;double p=numerator/n,z2=z*z,center=(p+z2/(2*n))/(1+z2/n),half=z*Math.sqrt(p*(1-p)/n+z2/(4*n*n))/(1+z2/n);return new double[]{Math.max(0,center-half),Math.min(1,center+half)};}
     /** A number the views may show: not missing, not under the minimum sample, not hidden by a result filter. */
+    Metric forFilter(Stats.Filter f){
+        if(key.startsWith("coverage:"))return this;
+        String next=Metrics.status(this,f);
+        if(next.equals(status))return this;
+        try{Metric copy=(Metric)clone();copy.status=next;return copy;}catch(CloneNotSupportedException e){throw new AssertionError(e);}
+    }
     public boolean shown(){return status.equals("ok")||status.equals("zero");}
 }

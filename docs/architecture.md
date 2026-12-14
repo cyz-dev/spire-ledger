@@ -173,3 +173,5 @@ State Notes 仓库在 M0 完成后冻结为历史，不再发布。
 每个分片的外层是首局的精简展示记录，时间为分片占位值。spire_ledger_ai 字段为 gzip JSONL 的 Base64。普通战绩扫描跳过这些载体，AI 视图展开，每片严格 10000 条且全局 ID 唯一。
 
 AI 行可选 ai_event_removals、ai_neow_removals、ai_cage_removals 三个非负整数，由 TraceArchive 与商店和火堆记录合并。killed_by 有已核实的战斗时填遭遇名，未定位或引擎中止时保留 AI_ 前缀结局标记。
+
+TraceArchive 逐行验证十个投影分片，TraceReport 每 512 局汇总，最多三个后台工作线程分别处理不同结果组，组内按输入顺序累计。只对同质的 A20、无日期、无放弃、胜负已知、战斗字段齐备的铁甲 AI 投影启用。其他投影走原有索引。TraceCache 保存汇总到 ~/.spire-ledger/cache/greedy5m-summary-v1.cache，校验 SHA-256 覆盖有长度边界的分片内容、排序后的无色牌 ID、缓存格式与统计模型版本、汇总正文。缓存损坏或不匹配时重算，写失败仍可查看。改变字段结构或统计逻辑时更新 TraceReport.VERSION。缓存只在界面层写入。构建、适配及统计探针由 Get-SpireJava8Target 统一兼容 JDK 8 和较新编译器。
