@@ -6,7 +6,7 @@
 
 ## 安装与升级
 
-1. 从 [Releases](https://github.com/cyz-dev/spire-ledger/releases) 下载 `SpireLedger.jar`。
+1. 在 [Steam 创意工坊](https://steamcommunity.com/sharedfiles/filedetails/?id=3856270487) 订阅，或从 [Releases](https://github.com/cyz-dev/spire-ledger/releases) 下载 `SpireLedger.jar`。
 2. 退出游戏和 ModTheSpire，把文件放到游戏目录的 `mods/`，替换旧版同名文件。已有账本记录会保留。
 3. 在 ModTheSpire 勾选 BaseMod、StSLib 和 Spire Ledger，再启动游戏。
 4. 在 Mod 设置中确认“本地尖塔账本记录”（English: `Local Spire Ledger recording`）已开启。需要重打时，再开启“回合快照记录（练习/重打）”（English: `Turn checkpoint recording (practice/replay)`），进入新战斗生成快照。

@@ -14,3 +14,10 @@
 | 离线断言与统计导出探针通过 | `build.ps1 -Check`；`integration-stats-options.ps1` 在中文 1024×768 和 1920×1080 下各跑一次，结果里 `encounter_art_drawn` 应接近全部 | 统计或遭遇图回归 |
 | 图片不进仓库 | `src/`、`viewer/`、`samples/` 里不提交 png | 污染仓库，资源目录整体复制进 `$classes` 时会被闸门拦下 |
 | `ModTheSpire.json` 和 `Recorder.VERSION` 一致 | 发版提交单独一笔，两处同时改 | 记录里写的版本与 Mod 版本不符 |
+
+## 发布
+
+维护者说“发布”时 GitHub Release 和创意工坊都发。
+
+1. 打 tag `vX.Y.Z`，`gh release create` 上传 `SpireLedger.jar` 和 `SHA256SUMS.txt`。
+2. 创意工坊条目 [3856270487](https://steamcommunity.com/sharedfiles/filedetails/?id=3856270487)（公开，2026-12-14 由 1.0.0 创建）。Steam 客户端需已登录。在 `build/workshop/` 放 `config.json`（`steamPublishedID` 填 `3856270487`，`changeNote` 写本版说明，`visibility` 为 `public`）和 `content/SpireLedger.jar`，不放 `image.jpg` 就保留现有预览图。在游戏目录运行 `jre\bin\java.exe -Djava.awt.headless=true -Dfile.encoding=UTF-8 -jar mod-uploader.jar upload -w <build\workshop 的完整路径>`，再用 `GetPublishedFileDetails` 回读标题、公开状态和文件大小。
