@@ -1,0 +1,21 @@
+# Offline converter: replays Greedy5M-001 games with sts-trace and writes vanilla .run-like projection lines.
+#   uv run --project tools/greedy5m tools/greedy5m/convert.py --data <dir> --parts p00-p09 --out <dir>
+# sts-trace is pinned to the commit the projections were validated with; its engine wheel (Apotheosis v1.2.0) is
+# repeated here because uv does not inherit a dependency's [tool.uv.sources].
+[project]
+name = "spire-ledger-greedy5m"
+version = "0.1.0"
+description = "Greedy5M-001 projection converter for the Spire Ledger reference comparison"
+requires-python = ">=3.11"
+dependencies = ["sts-trace", "self-sts-engine==1.2.0", "numpy>=2.0", "polars>=1.30,<3", "huggingface_hub>=0.34"]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'win32' and platform_machine == 'AMD64'", "sys_platform == 'linux' and platform_machine == 'x86_64'"]
+
+[tool.uv.sources]
+sts-trace = { git = "https://github.com/StS-Apotheosis/sts-trace", rev = "219ac2fa47d4089ff9b095fd82d328119b6ce14d" }
+self-sts-engine = [
+    { url = "https://github.com/StS-Apotheosis/Apotheosis/releases/download/v1.2.0/self_sts_engine-1.2.0-cp311-abi3-win_amd64.whl", marker = "sys_platform == 'win32'" },
+    { url = "https://github.com/StS-Apotheosis/Apotheosis/releases/download/v1.2.0/self_sts_engine-1.2.0-cp311-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl", marker = "sys_platform == 'linux'" },
+]

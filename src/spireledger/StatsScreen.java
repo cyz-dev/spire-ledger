@@ -15,8 +15,8 @@ import spireledger.stats.*;
 final class StatsScreen implements DropdownMenuListener {
  final Hitbox colorBox=new Hitbox(220*Settings.scale,36*Settings.scale);
  final Hitbox aiBox=new Hitbox(200*Settings.scale,36*Settings.scale);
- /** hasReference: a Greedy5M summary is installed; personal: the player switched back to their own runs. */
- boolean personal,hasReference;
+ /** hasReference: a Greedy5M summary is installed; personal: the player's own runs, the default until they switch to the AI sample. */
+ boolean personal=true,hasReference;
  TraceReport trace;TraceReport.View view;
  static final class Loaded {
   final Stats.Index index;final TraceReport trace;

@@ -1,4 +1,4 @@
-param([string]$Game='C:\Program Files (x86)\Steam\steamapps\common\SlayTheSpire',[string]$Instance='spire-ledger-dev/native-options-ui-01',[string]$Language="ZHS",[int]$Width=1024,[int]$Height=768,[switch]$PrepareOnly,[switch]$WaitForExit,[switch]$Headless)
+param([string]$Game='C:\Program Files (x86)\Steam\steamapps\common\SlayTheSpire',[string]$Instance='spire-ledger-dev/native-options-ui-01',[string]$Language="ZHS",[int]$Width=1024,[int]$Height=768,[switch]$PrepareOnly,[switch]$WaitForExit,[switch]$Headless,[string]$Reference)
 $ErrorActionPreference='Stop'
 [Console]::OutputEncoding=[Text.UTF8Encoding]::new($false)
 $utf8=[Text.UTF8Encoding]::new($false)
@@ -27,6 +27,7 @@ foreach($character in @('IRONCLAD','DEFECT','WATCHER')){
 [IO.File]::WriteAllText("$instance\info.displayconfig","$Width`n$Height`n60`nfalse`nfalse`ntrue`n",$utf8)
 New-Item -ItemType Directory -Force "$instance\betaPreferences" | Out-Null
 [IO.File]::WriteAllText("$instance\betaPreferences\STSSaveSlots",'{"DEFAULT_SLOT":"0","PROFILE_NAME":"Rate options"}',$utf8)
+if($Reference){New-Item -ItemType Directory -Force "$instance\home\.spire-ledger\reference" | Out-Null;Copy-Item -LiteralPath $Reference "$instance\home\.spire-ledger\reference\greedy5m-summary.json" -Force}
 if($PrepareOnly){Write-Output "Prepared isolated instance: $instance";return}
 $oldApp=$env:APPDATA;$oldLocal=$env:LOCALAPPDATA;$oldTemp=$env:TEMP;$oldTmp=$env:TMP
 try {
