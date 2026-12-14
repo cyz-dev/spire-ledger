@@ -16,7 +16,7 @@ final class Json {
     static Double number(JsonObject o,String k){JsonElement v=o.get(k);if(v==null||!v.isJsonPrimitive()||!v.getAsJsonPrimitive().isNumber())return null;double n=v.getAsDouble();return Double.isFinite(n)?n:null;}
     static Integer integer(JsonObject o,String k){Double n=number(o,k);return n==null?null:n.intValue();}
     static Integer integer(JsonElement e){return e!=null&&e.isJsonPrimitive()&&e.getAsJsonPrimitive().isNumber()&&Double.isFinite(e.getAsDouble())?(int)e.getAsDouble():null;}
-    static String cardId(String id){return id.replaceFirst("\\+\\d*$","");}
+    static String cardId(String id){return id.indexOf('+')<0?id:id.replaceFirst("\\+\\d*$","");}
     static List<String> strings(JsonArray a){List<String> out=new ArrayList<>();for(JsonElement e:a)if(e.isJsonPrimitive())out.add(e.getAsString());return out;}
     // Same digest as the record index (HistoryIndex.sig), so a summary projection and its full record compare equal.
     static String sig(JsonObject e){JsonElement v=e.get("_sig");if(v!=null&&v.isJsonPrimitive())return v.getAsString();

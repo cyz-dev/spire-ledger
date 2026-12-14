@@ -164,3 +164,12 @@ State Notes 仓库在 M0 完成后冻结为历史，不再发布。
 - **捕获门与恢复门分开（用户决定，2026-11-04，issue #27）**：`TurnAdapter.restoreReady()` 是“把快照写回游戏”的门，要求 `turnStartCurrentAction == null`、`monsterQueue` 空、四组 effect 全空、`phase == WAITING_ON_USER`、`endTurnButton.enabled`；拿它当捕获门时玩家可操作的回合里几乎总有一项不成立，`TurnRecorder.observe()` 因此在 beta.2 和 beta.3 里大多静默返回。捕获改用 `TurnAdapter.capturable()`：战斗房间、无界面、`cardQueue / actions / preTurnActions / currentAction` 空、`!turnHasEnded`、`!isEndingTurn`，不检查进行中的特效；出过牌也照样捕获，用 `played` 与 `reason`（`player_turn_ready` / `mid_turn_after_N_cards`）区分“回合开头”与“回合中途”。这撤销了 P4 原先“不采纳放宽录制条件”的决定，理由是同批数据的实测结果：PR #23 构建的 6–7 场战斗录到 48 / 78 / 40 条 `turn_snapshot`、0 条 `missing`；beta.3 的一局 6 场战斗只建立 2 个 `combat_id`、录到 1 条 `recorded` + 1 条 `missing`，其余战斗一条事件都没有。代价是“重打此回合”可能落在回合中间，界面用 `blocker` 与 `played` 说明落点。
 - **P5 求解器驱动标记**：PR #23 让 `actor()` 询问求解器的 `solverDriving()`，并把它加进 `SolverReplay.contract()`。这改变了合同 v1 的成员列表，旧求解器会因此被判为不支持重打，按 AGENTS.md 第 2 节第 7 条要先与求解器一侧商定合同 v2；`StateMod.reviewedMod()` 无条件放行求解器也要随之按版本下限收紧。
 
+
+
+### AI 对照和候选筛选
+
+仅在 2 号档有 runs/2_IRONCLAD/Greedy5M-p00.run 至 Greedy5M-p09.run 时，允许独立阅读 100000 行压缩 AI 投影。普通文件逐条转换，归并按 play_id 和摘要不变。视图在同一索引和筛选下复用拟合结果。
+
+每个分片的外层是首局的精简展示记录，时间为分片占位值。spire_ledger_ai 字段为 gzip JSONL 的 Base64。普通战绩扫描跳过这些载体，AI 视图展开，每片严格 10000 条且全局 ID 唯一。
+
+AI 行可选 ai_event_removals、ai_neow_removals、ai_cage_removals 三个非负整数，由 TraceArchive 与商店和火堆记录合并。killed_by 有已核实的战斗时填遭遇名，未定位或引擎中止时保留 AI_ 前缀结局标记。

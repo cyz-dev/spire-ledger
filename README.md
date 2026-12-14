@@ -183,3 +183,13 @@ python test/check_boss_standardized.py --runs "<游戏目录>\runs" --slot 0 --j
 仓库不附带游戏本体、SaveStateMod 或构建好的 jar；协作者测试时使用维护者提供的构建，或按上面的命令自行构建。
 
 许可：自有代码 GPL-3.0（见 [LICENSE](LICENSE)）。内嵌的改造 SaveState 来自 boardengineer 的 STSStateSaver，MIT 许可；它和其他第三方组件的说明见 [NOTICE.txt](NOTICE.txt)。
+
+### AI 对照和候选筛选
+
+2 号档下可单独载入 Greedy5M-001 对照数据，个人档仍可切回。卡牌页和导出页可勾选排除无色牌，整屏重新统计。
+
+统计长图支持按幕导出商店购买和删牌次数。参考数据按实际锻造选牌网格统计，商店的次数仅代表交易行为。
+
+在个人统计的「时间、牌组与金币」页查看分档牌数和样本量。
+
+在「个人统计 → 总览」点击「导出总览」，可一次保存当前筛选的总览长图、CSV 与筛选信息。点击「打开文件夹」查看结果。

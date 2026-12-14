@@ -14,12 +14,12 @@ public final class Stats {
     public static final class NativeFile {final JsonObject run;final String dir,file;public NativeFile(JsonObject run,String dir,String file){this.run=run;this.dir=dir;this.file=file;}}
     public static final class Index {
         public final List<Run> runs=new ArrayList<>();public final List<String> errors=new ArrayList<>();
-        public int nativeFiles,ledgerRecords,nativeDuplicates,ledgerDuplicates,conflicts,linked,unlinked;
+        public boolean ai; public int nativeFiles,ledgerRecords,nativeDuplicates,ledgerDuplicates,conflicts,linked,unlinked;
     }
     public static final class Filter {
         /** slot: the current save slot; slots are never merged (metrics.md 2). */
         public String character="",result="all",source="all",seed="all";public int ascension=-1,days,minSamples=1,slot;public long from,to;
-        public boolean heart=true,includeAbandon,slOnly;
+        public boolean excludeColorless; public transient Set<String> colorless=Collections.emptySet(); public boolean heart=true,includeAbandon,slOnly;
     }
     public static final class Selection {public final List<Run> runs=new ArrayList<>();public final Map<String,Integer> excluded=new TreeMap<>();}
 
@@ -28,7 +28,13 @@ public final class Stats {
     /** Logical runs from a set of sources; the result does not depend on the order they are given in (metrics.md 4.5). */
     public static Index build(Collection<NativeFile> natives,Collection<Ledger> ledgers){
         Index index=new Index();Map<String,TreeMap<String,Run>> nativeCopies=new TreeMap<>();
-        for(NativeFile f:natives){Run r=Native.read(f.run,f.dir,f.file);index.nativeFiles++;if(nativeCopies.containsKey(r.id))index.nativeDuplicates++;nativeCopies.computeIfAbsent(r.id,k->new TreeMap<>()).putIfAbsent(digest(f.run),r);}
+        for(NativeFile f:natives) consume(index,nativeCopies,f);
+        return finish(index,nativeCopies,ledgers);
+    }
+    static void consume(Index index,Map<String,TreeMap<String,Run>> nativeCopies,NativeFile f){
+        Run r=Native.read(f.run,f.dir,f.file);index.nativeFiles++;if(nativeCopies.containsKey(r.id))index.nativeDuplicates++;nativeCopies.computeIfAbsent(r.id,k->new TreeMap<>()).putIfAbsent(digest(f.run),r);
+    }
+    static Index finish(Index index,Map<String,TreeMap<String,Run>> nativeCopies,Collection<Ledger> ledgers){
         Map<String,Run> nativeRuns=new TreeMap<>();
         // Any two differing copies of one play_id conflict, whichever was read first.
         for(Map.Entry<String,TreeMap<String,Run>> e:nativeCopies.entrySet()){Run r=e.getValue().firstEntry().getValue();if(e.getValue().size()>1){r.conflict=true;r.conflictReason="native_copies";index.conflicts++;}nativeRuns.put(e.getKey(),r);}
@@ -54,16 +60,30 @@ public final class Stats {
     static String decode(byte[] bytes,Charset charset){try{return charset.newDecoder().onMalformedInput(CodingErrorAction.REPORT).onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString();}catch(CharacterCodingException e){return null;}}
     /** Native history is runs/&lt;dir&gt;/*.run; unreadable or unrecognized files are reported, not counted. */
     public static Index scan(Path nativeRoot,Collection<Ledger> ledgers,List<String> ledgerErrors)throws IOException{
-        List<NativeFile> natives=new ArrayList<>();List<String> errors=new ArrayList<>(ledgerErrors);
+        Index index=new Index(); Map<String,TreeMap<String,Run>> copies=new TreeMap<>();List<String> errors=new ArrayList<>(ledgerErrors);
         if(Files.isDirectory(nativeRoot)&&!Files.isSymbolicLink(nativeRoot))try(DirectoryStream<Path> dirs=Files.newDirectoryStream(nativeRoot)){for(Path dir:dirs)if(Files.isDirectory(dir)&&!Files.isSymbolicLink(dir))try(DirectoryStream<Path> files=Files.newDirectoryStream(dir,"*.run")){
-            for(Path file:files)try{JsonObject data=readNative(file);if(Json.str(data,"character_chosen").isEmpty())throw new IOException("Unrecognized native history format");natives.add(new NativeFile(data,dir.getFileName().toString(),file.getFileName().toString()));}catch(Exception e){errors.add(file.getFileName()+": "+e.getClass().getSimpleName());}}}
-        Index index=build(natives,ledgers);index.errors.addAll(errors);Collections.sort(index.errors);return index;
+            for(Path file:files)try{JsonObject data=readNative(file);if(data.has("spire_ledger_ai")&&file.getFileName().toString().matches("Greedy5M-p0[0-9][.]run"))continue;if(Json.str(data,"character_chosen").isEmpty())throw new IOException("Unrecognized native history format");consume(index,copies,new NativeFile(data,dir.getFileName().toString(),file.getFileName().toString()));}catch(Exception e){errors.add(file.getFileName()+": "+e.getClass().getSimpleName());}}}
+        finish(index,copies,ledgers);index.errors.addAll(errors);Collections.sort(index.errors);return index;
     }
 
     /** Daily, endless or custom (is_trial; metrics.md 2 leaves custom detection unverified); null when no source says. */
     static Boolean special(Run r){Boolean d=r.daily.or(null),e=r.endless.or(null),t=r.trial.or(null);if(Boolean.TRUE.equals(d)||Boolean.TRUE.equals(e)||Boolean.TRUE.equals(t))return true;return d==null||e==null||t==null?null:false;}
     /** The formal sample (metrics.md 2) narrowed by the filter; each exclusion is counted by reason, narrowing is not. */
-    public static Selection select(Index index,Filter f,long now){Selection s=new Selection();for(Run r:index.runs){String why=reason(r,f,now);if(why==null)s.runs.add(r);else if(!why.isEmpty())s.excluded.merge(why,1,Integer::sum);}return s;}
+    public static Selection select(Index index,Filter f,long now){Selection s=new Selection();for(Run r:index.runs){String why=reason(r,f,now);if(why==null)s.runs.add(f.excludeColorless?withoutColorless(r,f.colorless):r);else if(!why.isEmpty())s.excluded.merge(why,1,Integer::sum);}return s;}
+    static Run withoutColorless(Run r,Set<String> ids){
+        if(!r.screens.known()||ids.isEmpty())return r;
+        List<Run.Screen> original=r.screens.value,keep=null;
+        int i=0;
+        for(Run.Screen screen:original){
+            if(!Collections.disjoint(screen.offered,ids)){
+                if(keep==null)keep=new ArrayList<>(original.subList(0,i));
+            }else if(keep!=null)keep.add(screen);
+            i++;
+        }
+        if(keep==null)return r;
+        Run subset=r.copy();subset.screens=Fact.of(keep,"filtered");return subset;
+    }
+
     static String reason(Run r,Filter f,long now){
         String outcome=r.outcome.or(null);Boolean special=special(r);long time=r.time.or(0L);
         if(r.conflict)return "conflict";if(r.fixture)return "fixture";if(r.practice)return "practice";if(r.current)return "current";if("incomplete".equals(outcome))return "incomplete";

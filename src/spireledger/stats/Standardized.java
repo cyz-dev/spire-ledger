@@ -54,11 +54,28 @@ public final class Standardized {
             for(String id:screen)if(id!=null&&!id.isEmpty()){Integer at=index.get(id);if(at==null)index.put(id,at=index.size());set.add(at);}
             if(set.size()>=2){int[] ids=new int[set.size()];int i=0;for(Integer id:set)ids[i++]=id;sets.add(ids);}}
         int n=index.size();if(n<2||sets.size()<2)return new Act(false,Collections.<String,Double>emptyMap(),sets.size(),n);
+        // Collapse identical competitor sets. The winner counts still use every original screen.
+        Map<List<Integer>,Integer> groups=new LinkedHashMap<>();
         double[] wins=new double[n],s=new double[n];boolean[] present=new boolean[n];
-        for(int[] set:sets){wins[set[0]]++;for(int id:set)present[id]=true;}
+        for(int[] set:sets){
+            wins[set[0]]++;Arrays.sort(set);
+            List<Integer> key=new ArrayList<>(set.length);
+            for(int id:set){present[id]=true;key.add(id);}
+            groups.merge(key,1,Integer::sum);
+        }
+        int[][] choices=new int[groups.size()][];int[] multiplicity=new int[groups.size()];
+        int g=0;
+        for(Map.Entry<List<Integer>,Integer> e:groups.entrySet()){
+            int[] row=new int[e.getKey().size()];int pos=0;
+            for(Integer id:e.getKey())row[pos++]=id;
+            choices[g]=row;multiplicity[g++]=e.getValue();
+        }
         Arrays.fill(s,1);
         for(int round=0;round<ROUNDS;round++){double[] exposure=new double[n];
-            for(int[] set:sets){double sum=0;for(int id:set)sum+=s[id];if(sum>0)for(int id:set)exposure[id]+=1/sum;}
+            for(int j=0;j<choices.length;j++){int[] set=choices[j];double sum=0;
+                for(int id:set)sum+=s[id];
+                if(sum>0)for(int id:set)exposure[id]+=multiplicity[j]/sum;
+            }
             double[] next=new double[n];double logs=0;int active=0;
             for(int i=0;i<n;i++)if(present[i]){next[i]=Math.max((wins[i]+PRIOR_WINS)/(exposure[i]+PRIOR_APPEARANCES),FLOOR);logs+=Math.log(next[i]);active++;}
             double scale=Math.exp(logs/active),change=0;

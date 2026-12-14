@@ -12,7 +12,15 @@ public final class StatsDisplayCheck {
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
  static Metric rate(String key,double n,double d,int samples,String status){Metric m=new Gson().fromJson("{\"key\":\""+key+"\",\"kind\":\"rate\",\"status\":\""+status+"\"}",Metric.class);m.numerator=n;m.denominator=d;m.samples=samples;return m;}
  public static void main(String[] args)throws Exception{
+  check("Swift Potion".equals(StatsScreen.potionTextId("SwiftPotion"))&&"BloodPotion".equals(StatsScreen.potionTextId("BloodPotion")),"legacy and new potion ids");
+  check("shop".equals(PickRateChart.kindName(5))&&"hp-loss".equals(PickRateChart.kindName(4)),"shop export distinct from HP loss");
   Map<String,Metric> metrics=new LinkedHashMap<>();
+  List<List<String>> ai=PickRateChart.overviewGroups(metrics,true),player=PickRateChart.overviewGroups(metrics,false);
+  check(ai.size()==6&&!ai.get(0).contains("streak_best")&&player.get(0).contains("streak_best"),"overview streak visibility");
+  check(ai.get(1).size()==6&&ai.get(1).contains("purge_total")&&ai.get(2).size()==8&&ai.get(3).size()==4,"five sources, deck and acts");
+  Csv.Table hidden=new Csv.Table("overview");hidden.add("","","","win",rate("win",37,39,39,"hidden_by_result_filter"));
+  String hiddenCsv=Csv.body(Collections.singletonList(hidden));
+  check(!hiddenCsv.contains("37")&&hiddenCsv.contains("结果筛选隐藏"),"hidden rate stays out of CSV");
   for(Metric m:Arrays.asList(rate("pick:1:Low",1,100,100,"ok"),rate("pick:1:High",8,10,10,"ok"),rate("pick:2:NextAct",10,10,10,"ok"),rate("pick:1:Missing",100,100,100,"missing"),rate("pick:1:MoreSamples",16,20,20,"ok"),rate("pick:1:Zero",0,10,10,"zero"),rate("pick:1:A",8,10,10,"ok")))metrics.put(m.key,m);
   List<String> keys=new ArrayList<>(metrics.keySet());keys.sort(StatsScreen.metricOrder(metrics));
   check(keys.equals(Arrays.asList("pick:1:MoreSamples","pick:1:A","pick:1:High","pick:1:Low","pick:1:Zero","pick:1:Missing","pick:2:NextAct")),"Act groups, displayed value descending, sample/name ties, missing last: "+keys);

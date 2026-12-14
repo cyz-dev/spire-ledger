@@ -64,7 +64,7 @@ final class PickRateChart {
     void rebuild(Map<String,Metric> metrics){entries=kind==0?cards(metrics,mode):Collections.<PickTiers.Entry>emptyList();rows.clear();rows.addAll(group(entries));sections=buildSections(metrics,mode,kind==2?0:act);layoutSections();offset=0;message="";}
     /** Some act of this export has a row to draw, so no empty export folder is ever created (testing.md N6). */
     boolean exportable(){Map<String,Metric> m=screen.metrics;
-        for(int a:exportActs())if(kind==0?!cards(m,0,a).isEmpty()||!cards(m,1,a).isEmpty():!buildSections(m,0,a).isEmpty()||kind!=4&&!buildSections(m,1,a).isEmpty()||(kind==2||kind==3)&&!buildSections(m,2,a).isEmpty())return true;
+        for(int a:exportActs())if(kind==0?!cards(m,0,a).isEmpty()||!cards(m,1,a).isEmpty():!buildSections(m,0,a).isEmpty()||kind<4&&!buildSections(m,1,a).isEmpty()||(kind==2||kind==3)&&!buildSections(m,2,a).isEmpty())return true;
         return false;}
     /** Cards are tiered per act, so the all-acts preview stays on act 1 while the export writes every act separately. */
     int previewAct(){return act>0?act:1;}
@@ -175,7 +175,7 @@ final class PickRateChart {
             if(e.estimated>0)rate+=tr(" 含估算"," est.");text(sb,rate,left+pad,top-height*.65f,cell-pad*2,height*.22f,HistoryScreen.MUTED);
         }
     }
-    String heading(){if(kind==1)return mode==1?tr("火堆标准化倍：占比 ÷ 随机基线 · 每张牌单独一行","Campfire preference: share ÷ random baseline · one row per card"):tr("火堆行动次数：每次火堆实际做了什么，锻造按牌逐张计数","Campfire action counts: what each rest site did, smiths by upgraded card");
+    String heading(){if(kind==5)return tr("商店购买与删除 · 逐件计数，按幕分组","Shop purchases and removals · counts by act");if(kind==1)return mode==1?tr("火堆标准化倍：占比 ÷ 随机基线 · 每张牌单独一行","Campfire preference: share ÷ random baseline · one row per card"):tr("火堆行动次数：每次火堆实际做了什么，锻造按牌逐张计数","Campfire action counts: what each rest site did, smiths by upgraded card");
         if(kind==2)return mode==2?tr("涅奥选项 · 胜率：选了该选项的局里赢了多少（选后相关）","Neow options · win rate: wins among runs that picked the option (association)"):mode==1?tr("涅奥标准率：同屏对齐后的强度份额 · 合计 100%","Neow standardized: opponent-adjusted shares · sums to 100%"):tr("涅奥选项：被选次数 / 出现次数","Neow options: picked / offered");
         if(kind==3)return mode==2?tr("Boss 遗物 · 胜率（按幕）：选了该遗物的局里赢了多少","Boss relics · win rate by act: wins among runs that picked the relic"):mode==1?tr("Boss 遗物标准率（按幕）：同屏对齐后的强度份额 · 含跳过","Boss relic standardized by act: opponent-adjusted shares · Skip included"):tr("Boss 遗物（按幕）：被选次数 / 出现次数","Boss relics by act: picked / offered");
         if(kind==4)return tr("实际战损：入层生命 − 本层结束生命 · 第 1–3 幕 Boss 为 T0、其余按场均战损分 T1–T4","Actual HP loss: entry HP − floor end HP · acts 1–3 keep bosses in T0 and split the rest into T1–T4");
@@ -247,8 +247,31 @@ final class PickRateChart {
     }
     List<Section> buildSections(Map<String,Metric> metrics,int view){return buildSections(metrics,view,kind==2?0:act<=0?0:Math.max(1,Math.min(act,kind==3?2:4)));}
     /** one==0 builds every act (the all-acts export); otherwise only that act is built. */
-    List<Section> buildSections(Map<String,Metric> metrics,int view,int one){switch(kind){case 1:return campfire(metrics,view,one);case 2:return neow(metrics,view);case 3:return boss(metrics,view,one);case 4:return view==0?hpLoss(metrics,one):Collections.<Section>emptyList();default:return Collections.emptyList();}}
+    List<Section> buildSections(Map<String,Metric> metrics,int view,int one){switch(kind){case 1:return campfire(metrics,view,one);case 2:return neow(metrics,view);case 3:return boss(metrics,view,one);case 5:return view==0?shop(metrics,one):Collections.<Section>emptyList();case 4:return view==0?hpLoss(metrics,one):Collections.<Section>emptyList();default:return Collections.emptyList();}}
     static boolean hasPrefix(Map<String,Metric> metrics,String prefix){for(String key:metrics.keySet())if(key.startsWith(prefix))return true;return false;}
+    List<Section> shop(Map<String,Metric> metrics,int one){
+        List<Section> out=new ArrayList<>();
+        for(int a=1;a<=4;a++){
+            if(one>0&&one!=a)continue;
+            for(boolean remove:new boolean[]{false,true}){
+                String prefix=(remove?"remove:shop:":"purchase:")+a+":";
+                String action=remove?tr("删牌","Remove"):tr("购买","Buy");
+                List<Item> items=new ArrayList<>();
+                for(String key:screen.campfireRows(prefix)){
+                    Metric m=metrics.get(key);if(!m.shown()||m.numerator<=0)continue;
+                    String id=key.substring(prefix.length());
+                    String name=remove?HistoryScreen.cardName(id):screen.itemName(id);
+                    String card=CardLibrary.getCard(id)==null?"":id;
+                    String relic=card.isEmpty()&&RelicLibrary.isARelic(id)?id:null;
+                    items.add(new Item(card,relic,action+" · "+name,screen.quantity(m.numerator)+tr(" 次",""),-1,false).with(m));
+                }
+                if(!items.isEmpty())out.add(new Section(a,tr("第 ","Act ")+a+tr(" 幕 · "," · ")+action,
+                    tr("按件计数 · 同一物品可重复计入","Item counts · repeated transactions included"),items,false));
+            }
+        }
+        return out;
+    }
+
     List<Section> campfire(Map<String,Metric> metrics,int view,int one){
         List<Section> out=new ArrayList<>();
         for(int a:new int[]{1,2,3,4,0}){
@@ -359,7 +382,7 @@ final class PickRateChart {
     String standardDetail(Metric metric,String shown){return metric!=null&&metric.shown()?shown:tr("样本不足","Too few samples")+" ("+screen.quantity(metric==null?0:metric.samples)+")";}
     static String pct(Metric metric){return String.format(Locale.ROOT,"%.1f%%  %s/%s",100*metric.value(),String.valueOf((long)metric.numerator),String.valueOf((long)metric.denominator));}
     static String pref(Metric metric){return String.format(Locale.ROOT,"%.1f%% %.1f× (%s/%s)",metric.value()*100,metric.baseline>0?metric.value()*100/metric.baseline:0,String.valueOf((long)metric.numerator),String.valueOf((long)metric.denominator));}
-    static String kindName(int kind){switch(kind){case 1:return "campfire";case 2:return "neow";case 3:return "boss";case 4:return "hp-loss";default:return "cards";}}
+    static String kindName(int kind){switch(kind){case 1:return "campfire";case 2:return "neow";case 3:return "boss";case 4:return "hp-loss";case 5:return "shop";default:return "cards";}}
     /** Selected runs whose Ledger record has at least one known-automation decision; native-only runs stay unknown. */
     boolean solverUsed(){for(Run r:screen.selection.runs)if(r.automation.known()&&Boolean.TRUE.equals(r.automation.value))return true;return false;}
     String solverMark(){return solverUsed()?tr(" · 含求解器"," · Solver used"):"";}
@@ -374,19 +397,23 @@ final class PickRateChart {
     String winRate(){Metric m=screen.metrics.get("win");return m==null||!m.shown()?"—":String.format(Locale.ROOT,"%.1f%%（%s/%s）",100*m.value(),screen.quantity(m.numerator),screen.quantity(m.denominator));}
     /** Image header (metrics.md 8): two filter lines and the view's rate and tier rule, four lines in all; dates, sources, slot and versions live in remarks(). */
     List<String> captions(int view){List<String> text=head();text.addAll(rule(view));return text;}
-    List<String> head(){
+    List<String> head(){return head(false);}
+    List<String> head(boolean overview){
         Stats.Filter f=screen.filter;List<String> text=new ArrayList<>();
+        if(overview)text.add(screen.index.ai?"AI · Greedy5M-001 · NoSL":tr("存档 ","Slot ")+f.slot);
         text.add(tr("职业：","Class: ")+(f.character.isEmpty()?tr("全部","all"):HistoryScreen.className(f.character))
             +tr(" · 进阶："," · Ascension: ")+ascensionLabel(f)
             +tr(" · 结果："," · Results: ")+new String[]{tr("全部","all"),tr("仅胜","wins"),tr("仅败","losses")}[screen.selected[8]]
             +tr(" · 口径："," · Wins: ")+(f.heart?tr("杀心","Heart"):tr("通过第三幕","act 3"))
             +(f.includeAbandon?tr(" · 包含放弃"," · Abandoned included"):tr(" · 不含放弃"," · Abandoned excluded")));
-        text.add(tr("选中 ","Selected ")+screen.quantity(screen.selection.runs.size())+tr(" 局 · 胜率 "," runs · Win rate ")+winRate()+tr(" · 最少出现 "," · Min offers ")+f.minSamples+tr(" 次",""));
+        text.add(tr("选中 ","Selected ")+screen.quantity(screen.selection.runs.size())+tr(" 局 · 胜率 "," runs · Win rate ")+winRate()+tr(" · 最少出现 "," · Min offers ")+f.minSamples+tr(" 次","")
+            +(!overview&&kind==0?(f.excludeColorless?tr(" · 排除含无色牌的选牌屏"," · No colorless offers"):tr(" · 含无色牌"," · Colorless included")):""));
         return text;
     }
-    String versions(){List<String> v=new ArrayList<>();v.add(Metrics.VERSION);if(kind==1)v.add("campfire-v1");if(kind==0||kind==2||kind==3)v.add(Standardized.VERSION);if(kind==0)v.add(PickTiers.VERSION);else if(kind!=4)v.add(PickTiers.SECTION_VERSION);return String.join(" · ",v);}
+    String versions(){List<String> v=new ArrayList<>();v.add(Metrics.VERSION);if(kind==1)v.add("campfire-v1");if(kind==0||kind==2||kind==3)v.add(Standardized.VERSION);if(kind==0)v.add(PickTiers.VERSION);else if(kind<4)v.add(PickTiers.SECTION_VERSION);return String.join(" · ",v);}
     /** The view's rate and tier lines. */
     List<String> rule(int view){List<String> text=new ArrayList<>();
+        if(kind==5){text.add(tr("口径：购买和商店删除分别计次，缺失楼层不分幕，无商品展示分母。","Purchases and removals counted separately. Missing floors are excluded. No offer denominator."));return text;}
         if(kind==4){
             text.add(tr("口径：实际战损 = 入层生命 − 本层结束生命（每场平均）；第一层缺入层记录时为估算","Rate: actual loss = entry HP − floor end HP, mean per fight; floor 1 is estimated without an entry record"));
             text.add(tr("分档：参考 TinyCat，Boss 单列 T0，其余按场均战损等人数分 T1–T4；事件战与第四幕不分档。","Tiers follow TinyCat: bosses stay in T0, the rest split into T1–T4 by equal counts on mean loss; event fights and act 4 are not tiered."));
@@ -410,10 +437,10 @@ final class PickRateChart {
     /** The same source, date, slot, automation and version facts as the image header, as fields. */
     JsonObject remarks(){
         Stats.Filter f=screen.filter;JsonObject out=new JsonObject();
-        out.addProperty("source",new String[]{tr("原版战绩与账本合并","native + Ledger merged"),tr("有原版战绩","has native history"),tr("有账本记录","has Ledger record")}[screen.selected[6]]+(f.slOnly?tr(" · 仅已记录 SL"," · Recorded SL only"):tr(" · 最终尝试路径"," · Final attempt")));
+        out.addProperty("source",screen.index.ai?"Greedy5M-001 · sts-trace":new String[]{tr("原版战绩与账本合并","native + Ledger merged"),tr("有原版战绩","has native history"),tr("有账本记录","has Ledger record")}[screen.selected[6]]+(f.slOnly?tr(" · 仅已记录 SL"," · Recorded SL only"):tr(" · 最终尝试路径"," · Final attempt")));
         SimpleDateFormat date=new SimpleDateFormat("yyyy-MM-dd");
         out.addProperty("date_from",f.from==0?tr("不限","any"):date.format(new Date(f.from)));out.addProperty("date_to",f.to==0?tr("不限","any"):date.format(new Date(f.to-1)));
-        out.addProperty("save_slot",f.slot);out.addProperty("standard_mode",true);out.addProperty("seeded",true);out.addProperty("min_offers",f.minSamples);
+        out.addProperty("ai_reference",screen.index.ai);out.addProperty("exclude_colorless",f.excludeColorless);out.addProperty("save_slot",f.slot);out.addProperty("standard_mode",true);out.addProperty("seeded",true);out.addProperty("min_offers",f.minSamples);
         Metric unknown=screen.metrics.get("reward_source:unknown");if(unknown!=null)out.addProperty("unknown_action_sources",screen.quantity(unknown.numerator)+"/"+screen.quantity(unknown.denominator));
         Metric excluded=screen.metrics.get("reward_automation_excluded");out.addProperty("known_automation_excluded",excluded==null?0:(long)excluded.numerator);out.addProperty("solver_used",solverUsed());
         out.add("versions",new Gson().toJsonTree(versions().split(" · ")));out.addProperty("generated_at",new SimpleDateFormat("yyyy-MM-dd HH:mm z").format(new Date()));
@@ -433,13 +460,101 @@ final class PickRateChart {
     /** CSV "口径" wording follows the exported kind instead of borrowing the card-pick labels. */
     String viewName(int view){
         if(view==2)return tr("胜率","Win rate");
-        if(kind==4)return tr("场均战损","Mean HP loss");
+        if(kind==5)return tr("交易次数","Transaction counts");if(kind==4)return tr("场均战损","Mean HP loss");
         if(kind==1)return view==1?tr("标准化倍","Standardized multiple"):tr("行动次数","Action counts");
         if(kind==2||kind==3)return view==1?tr("标准率","Standardized"):tr("被选率","Pick rate");
         return view==1?tr("标准率","Standardized"):tr("一般率","Observed");
     }
-    String kindNameCn(){switch(kind){case 1:return tr("火堆行动","Campfire actions");case 2:return tr("涅奥选项","Neow options");case 3:return tr("Boss 遗物","Boss relics");case 4:return tr("实际战损","Actual HP loss");default:return tr("卡牌抓率","Card picks");}}
+    String kindNameCn(){switch(kind){case 1:return tr("火堆行动","Campfire actions");case 2:return tr("涅奥选项","Neow options");case 3:return tr("Boss 遗物","Boss relics");case 4:return tr("实际战损","Actual HP loss");case 5:return tr("商店购买与删除","Shop purchases and removals");default:return tr("卡牌抓率","Card picks");}}
     /** One CSV table per exported act, rows only from what that act's images contain. */
+    static List<List<String>> overviewGroups(Map<String,Metric> metrics,boolean ai){
+        List<List<String>> groups=new ArrayList<>();
+        List<String> result=new ArrayList<>(Arrays.asList("win","outcome:victory","outcome:death","outcome:abandon","outcome:unknown"));
+        if(!ai)Collections.addAll(result,"streak_current","streak_best");
+        groups.add(result);
+        groups.add(Arrays.asList("purge_total","purge_shop","purge_event","purge_campfire","purge_neow","purge_empty_cage"));
+        List<String> deck=new ArrayList<>();deck.add("deck_size");
+        for(String band:Metrics.DECK_BANDS)deck.add("deck_band:"+band);
+        groups.add(deck);
+        groups.add(Arrays.asList("act:1","act:2","act:3","act:4"));
+        groups.add(Arrays.asList("score","time","gold_gained","gold_gained:exact","gold_gained:estimated"));
+        List<String> deaths=new ArrayList<>();
+        for(String key:metrics.keySet())if(key.startsWith("death_count:")||key.equals("death_count_unknown"))deaths.add(key);
+        deaths.sort(StatsScreen.metricOrder(metrics));groups.add(deaths);
+        return groups;
+    }
+    Path exportOverview(SpriteBatch sb)throws Exception{
+        final boolean ai=screen.index.ai;
+        final List<String> captions=head(true);
+        final String note=ai?tr("按决策重建删牌，排除转换和换牌。牌组取最后一次决策。","Removals exclude transforms and exchanges. Deck at last decision."):
+            tr("按已记录来源汇总。缺少涅奥日志时可能少计，空鸟笼按两张估算。","Recorded sources only. Missing Neow logs can undercount removals. Empty Cage estimated at two cards.");
+        String[] titles={ai?tr("胜负","Results"):tr("胜负与连胜","Results and streaks"),tr("删牌 · 每局张数","Cards removed per run"),tr("牌组大小与分布","Deck size"),tr("逐幕通过率","Act completion"),tr("得分与资源","Score and resources"),ai?tr("未胜原因 · 局数","Non-wins by cause"):tr("死因 · 局数","Deaths by encounter")};
+        List<List<String>> groups=overviewGroups(screen.metrics,ai);
+        List<Csv.Table> tables=new ArrayList<>();
+        List<String[]> rows=new ArrayList<>();JsonObject values=new JsonObject();
+        for(int i=0;i<groups.size();i++){
+            if(groups.get(i).isEmpty())continue;
+            Csv.Table table=new Csv.Table(titles[i]);tables.add(table);
+            rows.add(new String[]{titles[i]});
+            for(String key:groups.get(i)){
+                Metric m=screen.metrics.get(key);String label=screen.label(key);
+                table.add(key.startsWith("act:")?key.substring(4):"","总览","",label,m);
+                String value=m==null?tr("未记录","Not recorded"):screen.metricValue(m);
+                String ci=m==null?"":screen.interval(m).trim();
+                rows.add(new String[]{label,value,ci,key});
+                JsonObject record=new JsonObject();record.addProperty("status",m==null?"missing":m.status);
+                if(m!=null&&m.shown()){record.addProperty("numerator",m.numerator);record.addProperty("denominator",m.denominator);}
+                values.add(key,record);
+            }
+        }
+        Path root=StateMod.ROOT.getParent().resolve("exports");Files.createDirectories(root);
+        Path dir=Files.createDirectory(root.resolve("overview-"+new SimpleDateFormat("yyyyMMdd-HHmmss").format(new Date())+"-"+UUID.randomUUID().toString().substring(0,8)));
+        Path image=dir.resolve("overview.png"),csv=dir.resolve("metrics.csv"),metadata=dir.resolve("metadata.json");
+        try{
+            final int height=310+rows.size()*58+(ai?116:0);
+            writeTiled(sb,1600,height,image,new Matrix4(sb.getProjectionMatrix()),new Matrix4(sb.getTransformMatrix()),batch->{
+                text(batch,tr("尖塔账本   /   总览","Spire Ledger   /   Overview")+solverMark(),42,height-28,810,34,Settings.GOLD_COLOR);
+                text(batch,captions.get(0),950,height-34,600,26,COLORS[9]);
+                for(int n=1;n<captions.size();n++)text(batch,captions.get(n),44,height-42-43*n,1512,22,Settings.CREAM_COLOR);
+                text(batch,note,44,height-172,1512,20,HistoryScreen.MUTED);
+                int y=height-224;
+                for(String[] row:rows){
+                    if(row.length==1){
+                        if(ai&&titles[1].equals(row[0])){
+                            text(batch,tr("模拟中止也计入未胜，见图末分项。","Non-wins include interrupted simulations. See the breakdown below."),60,y-14,1460,22,HistoryScreen.MUTED);
+                            text(batch,tr("模拟样本没有玩家连胜记录。","Simulated runs have no player streaks."),60,y-72,1460,22,HistoryScreen.MUTED);
+                            y-=116;
+                        }
+                        box(batch,36,y-50,1528,50,Color.valueOf("1b2c3b"));
+                        box(batch,36,y-50,6,50,COLORS[0]);
+                        text(batch,row[0],60,y-9,1450,25,Settings.GOLD_COLOR);
+                    }else{
+                        Metric m=screen.metrics.get(row[3]);
+                        text(batch,row[0],60,y-12,445,22,Settings.CREAM_COLOR);
+                        text(batch,row[1],520,y-12,655,22,m!=null&&m.shown()?Settings.BLUE_TEXT_COLOR:HistoryScreen.MUTED);
+                        text(batch,row[2],1190,y-13,360,19,HistoryScreen.MUTED);
+                        if(m!=null&&m.shown()&&Metric.RATE.equals(m.kind)){
+                            box(batch,520,y-47,600,4,Color.valueOf("233440"));
+                            if(m.value()>0)box(batch,520,y-47,(float)m.value()*600,4,COLORS[9]);
+                        }
+                    }
+                    y-=58;
+                }
+                text(batch,tr("比例区间采用 Wilson 法。均值区间为均值 ± 1.96 标准误。缺失数据不作零处理。","Wilson intervals for rates. Means use ± 1.96 SE. Missing fields are excluded."),44,y-17,1512,19,HistoryScreen.MUTED);
+            });
+            JsonObject data=new JsonObject();Gson gson=new GsonBuilder().setPrettyPrinting().create();
+            data.addProperty("kind","overview");data.addProperty("metrics_version",Metrics.VERSION);data.addProperty("csv_version",Csv.VERSION);
+            data.addProperty("run_count",screen.selection.runs.size());data.addProperty("ai_reference",ai);data.addProperty("note",note);
+            data.add("captions",gson.toJsonTree(captions));data.add("filters",gson.toJsonTree(screen.filter));data.add("excluded",gson.toJsonTree(screen.selection.excluded));
+            data.add("metrics",values);
+            Files.write(csv,("\uFEFF"+Csv.body(tables)).getBytes(StandardCharsets.UTF_8));
+            Files.write(metadata,gson.toJson(data).getBytes(StandardCharsets.UTF_8));
+            return dir;
+        }catch(Exception failure){
+            for(Path f:Arrays.asList(image,csv,metadata,dir))try{Files.deleteIfExists(f);}catch(Exception e){failure.addSuppressed(e);}
+            throw failure;
+        }
+    }
     void export(SpriteBatch sb)throws Exception{
         message="";artBudget=Integer.MAX_VALUE;
         List<Csv.Table> tables=new ArrayList<>();List<PickTiers.Entry> observedEntries=new ArrayList<>(),standardEntries=new ArrayList<>();
@@ -457,7 +572,7 @@ final class PickRateChart {
                     for(PickTiers.Entry e:standard){if(e.standardized())table.addModel(String.valueOf(a),"标准率",cardTier(e,1),tileName(e.card),e.standard,"%",e.metric);else table.add(String.valueOf(a),"标准率",cardTier(e,1),tileName(e.card),e.metric);}
                     if(!table.empty()){tables.add(table);keptActs.add(a);}observedEntries.addAll(observed);standardEntries.addAll(standard);
                 }else{
-                    List<Section> observed=buildSections(screen.metrics,0,a),standard=kind==4?Collections.<Section>emptyList():buildSections(screen.metrics,1,a),win=kind==2||kind==3?buildSections(screen.metrics,2,a):Collections.<Section>emptyList();
+                    List<Section> observed=buildSections(screen.metrics,0,a),standard=kind>=4?Collections.<Section>emptyList():buildSections(screen.metrics,1,a),win=kind==2||kind==3?buildSections(screen.metrics,2,a):Collections.<Section>emptyList();
                     if(observed.isEmpty()&&standard.isEmpty()&&win.isEmpty())continue;
                     writeSections(sb,0,observed,"",a,directory,written,projection,transform);writeSections(sb,1,standard,"standardized",a,directory,written,projection,transform);writeSections(sb,2,win,"win",a,directory,written,projection,transform);
                     Csv.Table table=new Csv.Table(tableTitle(a));
@@ -466,11 +581,11 @@ final class PickRateChart {
                 }
             }
             JsonObject data=new JsonObject();data.addProperty("metrics_version",Metrics.VERSION);data.addProperty("tier_version",PickTiers.VERSION);data.addProperty("standardized_version",Standardized.VERSION);data.addProperty("csv_version",Csv.VERSION);
-            if(kind!=0&&kind!=4)data.addProperty("section_tier_version",PickTiers.SECTION_VERSION);
+            if(kind!=0&&kind<4)data.addProperty("section_tier_version",PickTiers.SECTION_VERSION);
             data.addProperty("kind",kindName(kind));data.addProperty("act",act);data.addProperty("all_acts",act<=0);data.add("acts",new Gson().toJsonTree(keptActs));data.addProperty("run_count",screen.selection.runs.size());
             List<String> views=new ArrayList<>();if(kind==0){if(!observedEntries.isEmpty())views.add("observed");if(!standardEntries.isEmpty())views.add("standardized");}
             else{if(!observedSections.isEmpty())views.add("observed");if(!standardSections.isEmpty())views.add("standardized");if(!winSections.isEmpty())views.add("win");}
-            data.add("views",new Gson().toJsonTree(views));data.add("captions",new Gson().toJsonTree(captions(mode)));data.add("observed_captions",new Gson().toJsonTree(captions(0)));if(kind!=4)data.add("standardized_captions",new Gson().toJsonTree(captions(1)));
+            data.add("views",new Gson().toJsonTree(views));data.add("captions",new Gson().toJsonTree(captions(mode)));data.add("observed_captions",new Gson().toJsonTree(captions(0)));if(kind<4)data.add("standardized_captions",new Gson().toJsonTree(captions(1)));
             if(kind==2||kind==3)data.add("win_captions",new Gson().toJsonTree(captions(2)));
             JsonObject csv=new JsonObject();csv.addProperty("file","metrics.csv");csv.addProperty("version",Csv.VERSION);
             csv.addProperty("scope",tr("只含本次导出的幕与项目；每个幕一张表，中文列名。","Only the acts and rows of this export; one table per act, Chinese column names."));
@@ -510,7 +625,7 @@ final class PickRateChart {
         final List<String> head=captions(view);final int width=1600;int height=90+head.size()*44+55;
         for(Section section:sections){height+=HEADER_ROW+8;for(ListLine line:sectionLines(section))height+=line.type==ListLine.RULE?RULE_ROW:LIST_ROW;}
         final int total=height;final int contentTop=90+head.size()*44;
-        final String name=(kind==4?tr("实际战损","Actual HP loss"):kind==1?(view==1?tr("火堆标准化倍","Campfire preference"):tr("火堆行动","Campfire actions")):kind==2?(view==1?tr("涅奥标准率","Neow standardized"):view==2?tr("涅奥胜率","Neow win rate"):tr("涅奥选项","Neow options")):(view==1?tr("Boss 遗物标准率","Boss relic standardized"):view==2?tr("Boss 遗物胜率","Boss relic win rate"):tr("Boss 遗物","Boss relics")))+(a>0?tr(" · 第 "," · Act ")+a+tr(" 幕",""):"");
+        final String name=(kind==5?kindNameCn():kind==4?tr("实际战损","Actual HP loss"):kind==1?(view==1?tr("火堆标准化倍","Campfire preference"):tr("火堆行动","Campfire actions")):kind==2?(view==1?tr("涅奥标准率","Neow standardized"):view==2?tr("涅奥胜率","Neow win rate"):tr("涅奥选项","Neow options")):(view==1?tr("Boss 遗物标准率","Boss relic standardized"):view==2?tr("Boss 遗物胜率","Boss relic win rate"):tr("Boss 遗物","Boss relics")))+(a>0?tr(" · 第 "," · Act ")+a+tr(" 幕",""):"");
         Path file=directory.resolve(kindName(kind)+(a>0?"-act"+a:"")+(suffix.isEmpty()?"":"-"+suffix)+".png");written.add(file);
         writeTiled(sb,width,total,file,projection,transform,new Scene(){public void draw(SpriteBatch batch){
             text(batch,tr("尖塔账本 · ","Spire Ledger · ")+name+solverMark(),35,total-25,width-70,33,Settings.GOLD_COLOR);
