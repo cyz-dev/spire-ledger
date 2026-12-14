@@ -34,7 +34,7 @@
 
    协作者只说“顺便把某某 Mod 加进白名单”时，代理要回复上面这张清单，不能先把 Mod 加进去、把测试留到以后。
 7. **求解器回合重打合同 v1 不能静默改动。** `ReplayEnvironment` 的版本判断和 `SolverReplay.contract()` 检查的成员列表是和求解器仓库约定的合同（architecture.md “求解器回合重打合同 v1”）。要改就先告诉维护者，由维护者通知求解器一侧并给合同版本号加一。
-8. **版本号和发布只由维护者决定。** 不改 `ModTheSpire.json` 的 `version`，不打 tag，不跑 `gh release`，不上传工坊。功能提交和发布提交分开。
+8. **发布只在维护者要求时做。** 没有要求时不改 `ModTheSpire.json` 的 `version`、不打 tag、不发 Release、不上传工坊。维护者说“发布”时 GitHub Release 和创意工坊都发，按 [docs/release.md](docs/release.md) 走完，不再逐步确认；发布提交和功能提交分开。
 9. **不加依赖。** 不新增 Maven、Gradle 或第三方 jar。JDK、Gson 和游戏自带的 libGDX 够用。
 
 ## 3. 写法
