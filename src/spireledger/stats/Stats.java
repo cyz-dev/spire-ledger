@@ -31,7 +31,7 @@ public final class Stats {
         for(NativeFile f:natives){Run r=Native.read(f.run,f.dir,f.file);index.nativeFiles++;if(nativeCopies.containsKey(r.id))index.nativeDuplicates++;nativeCopies.computeIfAbsent(r.id,k->new TreeMap<>()).putIfAbsent(digest(f.run),r);}
         Map<String,Run> nativeRuns=new TreeMap<>();
         // Any two differing copies of one play_id conflict, whichever was read first.
-        for(Map.Entry<String,TreeMap<String,Run>> e:nativeCopies.entrySet()){Run r=e.getValue().firstEntry().getValue();if(e.getValue().size()>1){r.conflict=true;r.conflictReason="native_copies";index.conflicts++;}nativeRuns.put(e.getKey(),r);}
+        for(Map.Entry<String,TreeMap<String,Run>> e:nativeCopies.entrySet()){Run r=e.getValue().firstEntry().getValue();if(e.getValue().size()>1){r.conflict=true;r.conflictReason="native_copies";}nativeRuns.put(e.getKey(),r);}
         Map<String,List<Ledger>> byRunId=new TreeMap<>();for(Ledger l:ledgers){index.ledgerRecords++;byRunId.computeIfAbsent(l.runId,k->new ArrayList<>()).add(l);}
         Map<String,List<Run>> byPlay=new TreeMap<>();List<Run> alone=new ArrayList<>();
         for(List<Ledger> copies:byRunId.values()){TreeMap<String,Ledger> contents=new TreeMap<>();for(Ledger l:copies)contents.put(l.digest,l);index.ledgerDuplicates+=copies.size()-1;
@@ -40,10 +40,12 @@ public final class Stats {
         for(Map.Entry<String,Run> e:nativeRuns.entrySet()){Run n=e.getValue();List<Run> led=byPlay.getOrDefault(e.getKey(),Collections.emptyList());
             if(led.isEmpty()){index.runs.add(n);continue;}
             // Several Ledger records on one play_id are same-rank sources that cannot be ordered: the logical run is a conflict.
-            if(led.size()>1){n.conflict=true;n.conflictReason="ledger_records_per_play_id";index.conflicts++;index.runs.add(n);continue;}
-            Run l=led.get(0);if(l.conflict){index.conflicts++;index.runs.add(n);continue;}
+            if(led.size()>1){n.conflict=true;n.conflictReason="ledger_records_per_play_id";index.runs.add(n);continue;}
+            Run l=led.get(0);if(l.conflict){n.conflict=true;n.conflictReason=l.conflictReason;index.runs.add(n);continue;}
             index.linked++;index.runs.add(Run.merge(n,l));}
-        for(Run r:alone){if(r.conflict)index.conflicts++;index.runs.add(r);}
+        index.runs.addAll(alone);
+        // Count each logical run once, including identity conflicts discovered by Run.merge.
+        for(Run r:index.runs)if(r.conflict)index.conflicts++;
         index.runs.sort(Comparator.comparingLong((Run r)->-r.time.or(0L)).thenComparing(r->r.id));Collections.sort(index.errors);return index;
     }
     static JsonObject read(Path file)throws IOException{if(Files.isSymbolicLink(file)||Files.size(file)>MAX_BYTES)throw new IOException("file bounds");try(Reader reader=Files.newBufferedReader(file,StandardCharsets.UTF_8)){return new JsonParser().parse(reader).getAsJsonObject();}}
