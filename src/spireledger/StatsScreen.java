@@ -44,7 +44,7 @@ final class StatsScreen implements DropdownMenuListener {
  @Override public void changedSelectionTo(DropdownMenu menu,int row,String option){
   for(int i=0;i<filters.length;i++)if(menu==filters[i])selected[i]=row;
   if(menu==filters[5]&&filter.slot==CardCrawlGame.saveSlot&&!metrics.isEmpty()){
-   filter.minSamples=minimum();metrics=Metrics.withMinimum(metrics,filter.minSamples);clearShares();offset=0;showPage();return;
+   filter.minSamples=minimum();metrics=Metrics.withFilter(metrics,filter);clearShares();offset=0;showPage();return;
   }
   if(menu==actMenu||menu==bossActMenu){actFilter=row;offset=0;showPage();return;}
   if(menu==hpSplitMenu){hpSplit=row;offset=0;showPage();return;}

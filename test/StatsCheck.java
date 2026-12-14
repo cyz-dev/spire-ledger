@@ -182,7 +182,7 @@ public final class StatsCheck {
   for(boolean basis:new boolean[]{true,false})for(boolean abandon:new boolean[]{false,true})for(String result:Arrays.asList("all","win","loss")){Stats.Filter f=filter(basis,result,abandon);Stats.Selection sel=Stats.select(index,f,100000);Map<String,Metric> m=Metrics.compute(sel,f);
    Gson gson=new Gson();String original=gson.toJson(m);Map<String,Metric> adjusted=m;
    for(int minimum:new int[]{5,10,20,1}){
-    f.minSamples=minimum;adjusted=Metrics.withMinimum(adjusted,minimum);
+    f.minSamples=minimum;adjusted=Metrics.withFilter(adjusted,f);
     check(gson.toJson(adjusted).equals(gson.toJson(Metrics.compute(sel,f))),"minimum "+minimum+" matches full computation for "+result);
     check(original.equals(gson.toJson(m)),"changing the threshold preserves the original metrics");
    }
